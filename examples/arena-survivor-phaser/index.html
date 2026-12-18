@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arena Survivor — Phaser template (game-dev plugin example)</title>
+<style>
+  body { margin: 0; background: #10131a; color: #e8ecf4;
+         font-family: system-ui, sans-serif; text-align: center; }
+  #game { margin: 12px auto; width: 960px; max-width: 100vw; }
+  p { color: #9aa6bd; font-size: 14px; }
+  kbd { background: #232a3a; border-radius: 4px; padding: 1px 6px; }
+</style>
+<!-- Phaser via CDN: no build step. Pin an exact version so the template
+     cannot break under you; bump deliberately and re-test. Needs internet
+     on first load — the logic core (logic.js) and its tests run offline. -->
+<script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+<!-- Pure rules, shared with the Node tests. Classic script (not a module)
+     so the page also works opened as a file:// URL. -->
+<script src="logic.js"></script>
+<script src="../shared/juice.js"></script>
+<script src="../shared/save-settings.js"></script>
+<script src="../shared/audio.js"></script>
+<script src="../shared/shell.js"></script>
+<script src="../shared/director.js"></script>
+</head>
+<body>
+<div id="game"></div>
+<p><kbd>WASD</kbd>/<kbd>←↑↓→</kbd> move · mouse aim · hold click or
+<kbd>Space</kbd> fire (auto-aims if you only hold Space) ·
+<kbd>Shift</kbd> dash · level-up: press <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> to choose · gold-ringed elites drop heart/magnet pickups ·
+<kbd>P</kbd> pause · <kbd>O</kbd> settings · <kbd>R</kbd> restart · <kbd>M</kbd> seeded modifier run · survive 3:00 to win</p>
+<script>
+"use strict";
+/**
+ * Rendering/input shell ONLY. Every rule lives in logic.js (ArenaLogic);
+ * this scene feeds input in, steps the simulation, draws the resulting
+ * state, and turns logic events into feedback (flash, shake, hit-stop).
+ * If you fork this template, keep that split: it is what makes the game
+ * testable headlessly.
+ */
+const L = window.ArenaLogic, J = window.Juice, S = window.SaveSettings;
+const Shell = window.GameShell;
+const store = S.createSaveStore(window.localStorage, { namespace: "arena-survivor" });
+let settings = store.loadSettings();
+const settingsMenu = Shell.createSettingsMenu(settings, S.validateSettings);
+const audio = window.GameAudio.createAudio({ getSettings: () => settings });
+const ENEMY_COLORS = { chaser: 0xe05252, fast: 0xf2a541, tank: 0x9b5de5 };
+
+class ArenaScene extends Phaser.Scene {
+  constructor() { super("ArenaScene"); }
+
+  create() {
+    this.makeTextures();
+    this.bgRect = this.add.rectangle(480, 270, 960, 540, 0x171c28);
+    // Subtle grid so movement/speed reads against the floor.
+    const grid = this.add.graphics().lineStyle(1, 0x232b3f, 1);
+    for (let x = 0; x <= 960; x += 60) grid.lineBetween(x, 0, x, 540);
+    for (let y = 0; y <= 540; y += 60) grid.lineBetween(0, y, 960, y);
+
+    this.sprites = new Map(); // logic entity id -> Phaser sprite
+    this.playerSprite = this.add.sprite(480, 270, "player").setDepth(5);
+    this.hud = this.add.text(14, 10, "", { fontSize: "18px", color: "#e8ecf4" }).setDepth(10);
+    this.overlay = this.add.text(480, 250, "", {
+      fontSize: "34px", color: "#ffffff", align: "center",
+    }).setOrigin(0.5).setDepth(11);
+    this.banner = this.add.text(480, 70, "", {
+      fontSize: "22px", color: "#ffd166", align: "center",
+    }).setOrigin(0.5).setDepth(11);
+    this.prompt = this.add.text(480, 505, "", {
+      fontSize: "18px", color: "#ffd94d", align: "center",
+    }).setOrigin(0.5).setDepth(11);
+    this.flashRect = this.add.rectangle(480, 270, 960, 540, 0xfff0dc, 0).setDepth(9);
+    this.flow = Shell.createScreenFlow("title");
+    this.tutorial = Shell.createTutorial([
+      { id: "move", text: "Move with WASD / arrows", event: "moved" },
+      { id: "shoot", text: "Hold Space (auto-aim) or click to aim + fire", event: "shoot" },
+      { id: "dash", text: "Shift dashes through danger (brief invulnerability)", event: "dash" },
+      { id: "kill", text: "Kill enemies, chain combos", event: "kill" },
+      { id: "gem", text: "Collect gems to level up", event: "gem" },
+    ]);
+    this.particles = J.createParticles(384);
+    this.trail = J.createTrail(24);
+    this.slowMo = J.createSlowMo();
+    this.floaters = J.createFloaters(24,
+      { reduceMotion: () => settings.reduceMotion });
+    this.particleSprites = [];
+    for (let i = 0; i < 128; i++) {
+      this.particleSprites.push(
+        this.add.sprite(-50, -50, "bullet").setDepth(6).setVisible(false));
+    }
+    this.ghostSprites = [];
+    for (let i = 0; i < 24; i++) {
+      this.ghostSprites.push(
+        this.add.sprite(-50, -50, "player").setDepth(4).setVisible(false));
+    }
+    this.floaterTexts = [];
+    for (let i = 0; i < 16; i++) {
+      this.floaterTexts.push(this.add.text(-50, -50, "", {
+        fontSize: "16px", color: "#ffffff",
+      }).setOrigin(0.5).setDepth(11).setVisible(false));
+    }
+    this.flash = 0;
+    this.savedEnd = false;
+
+    this.keys = this.input.keyboard.addKeys("W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT");
+    this.prevShift = false;
+    // Tab-switch must not kill the run (hard gate: failure is recoverable).
+    if (document.addEventListener) {
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && this.flow.screen === "playing") {
+          this.flow.go("paused"); L.togglePause(this.state);
+        }
+      });
+    }
+    this.input.keyboard.on("keydown", (e) => this.onKey(e));
+    this.input.on("pointerdown", () => { audio.unlock(); this.maybeStart(); });
+
+    this.traumaFx = J.createTrauma({ seed: 7 });
+    this.hitStop = J.createHitStop();
+    this.bannerUntil = 0;
+    this.reset(false);
+  }
+
+  makeTextures() {
+    // Generated shapes, no asset files: the template must run as-is.
+    const g = this.make.graphics({ add: false });
+    g.fillStyle(0x4cc9f0).fillTriangle(18, 14, 2, 2, 2, 26);
+    g.generateTexture("player", 28, 28); g.clear();
+    for (const [type, color] of Object.entries(ENEMY_COLORS)) {
+      const r = L.CONFIG.enemies[type].radius;
+      g.fillStyle(color).fillCircle(r, r, r);
+      g.lineStyle(2, 0xffffff, 0.35).strokeCircle(r, r, r - 1);
+      g.generateTexture("enemy-" + type, r * 2, r * 2); g.clear();
+    }
+    g.fillStyle(0xffe66d).fillCircle(4, 4, 4);
+    g.generateTexture("bullet", 8, 8); g.clear();
+    g.fillStyle(0x06d6a0).fillTriangle(7, 0, 14, 7, 0, 7).fillTriangle(0, 7, 14, 7, 7, 14);
+    g.generateTexture("gem", 14, 14); g.clear();
+    // Pickups: heart = pink diamond+cross read, magnet = blue horseshoe-ish U.
+    g.fillStyle(0xff5d8f).fillCircle(7, 8, 6).fillTriangle(2, 10, 12, 10, 7, 18);
+    g.generateTexture("pickup-heart", 14, 18); g.clear();
+    g.lineStyle(4, 0x4cc9f0).beginPath().arc(8, 8, 5, Math.PI, 0, false).strokePath();
+    g.fillStyle(0xe8ecf4).fillRect(1, 8, 4, 6).fillRect(11, 8, 4, 6);
+    g.generateTexture("pickup-magnet", 16, 16); g.destroy();
+  }
+
+  reset(autoStart, modifiers) {
+    // M on title/end screens: seeded modifier run (two trade-off
+    // modifiers drawn from the seed, shown in HUD + end summary).
+    this.state = L.createGame({ seed: (Math.random() * 1e9) | 0,
+      modifiers: !!modifiers, director: !!this.directorOn });
+    this.telemetry = Director.createTelemetry(512);
+    this.telemetry.record("run-start", 0, this.state.seed);
+    // Difficulty scales the (possibly modifier-adjusted) HP pool.
+    if (settings.difficulty === "easy" || settings.difficulty === "hard") {
+      const f = settings.difficulty === "easy" ? 1.4 : 0.75;
+      this.state.player.maxHp = Math.round(this.state.player.maxHp * f);
+      this.state.player.hp = this.state.player.maxHp;
+    }
+    for (const sprite of this.sprites.values()) sprite.destroy();
+    this.sprites.clear();
+    this.particles.clear();
+    this.tutorial.reset();
+    this.savedEnd = false;
+    if (autoStart) {
+      L.startGame(this.state);
+      if (this.flow.screen !== "playing") { this.flow.go("title"); this.flow.go("playing"); }
+    }
+  }
+
+  maybeStart() {
+    if (this.flow.screen === "settings") return;
+    if (this.state.status === "menu") {
+      this.flow.go("playing");
+      L.startGame(this.state);
+      audio.play("uiSelect");
+    } else if (this.state.status === "gameover" || this.state.status === "victory") {
+      this.reset(true);
+    }
+  }
+
+  onKey(e) {
+    audio.unlock();
+    const code = e.code;
+    if (this.flow.screen === "settings") {
+      const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+      if (map[code]) {
+        const changed = settingsMenu.handleKey(map[code]);
+        settings = settingsMenu.settings;
+        if (changed) { store.saveSettings(settings); audio.play("uiSelect"); }
+        else audio.play("uiMove");
+      }
+      if (code === "KeyO" || code === "Escape" || code === "Enter") {
+        settings = settingsMenu.settings;
+        store.saveSettings(settings);
+        this.flow.closeSettings();
+        audio.play("uiSelect");
+      }
+      return;
+    }
+    if (code === "KeyO") {
+      if (this.flow.screen === "playing") { this.flow.go("paused"); L.togglePause(this.state); }
+      this.flow.go("settings");
+      return;
+    }
+    if (code === "KeyP" || code === "Escape") {
+      if (this.flow.screen === "playing") { this.flow.go("paused"); L.togglePause(this.state); }
+      else if (this.flow.screen === "paused") { this.flow.go("playing"); L.togglePause(this.state); }
+      return;
+    }
+    if (code === "KeyR") {
+      this.reset(true, this.state.modifiers.length > 0); return;
+    }
+    if (code === "KeyM" && this.state.status !== "playing" &&
+        this.state.status !== "paused") { this.reset(true, true); return; }
+    // D on title/end: adaptive-director run (bounded 0.80-1.25 pressure).
+    if (code === "KeyD" && this.state.status !== "playing" &&
+        this.state.status !== "paused") {
+      this.directorOn = !this.directorOn; this.reset(true); return;
+    }
+    if (this.state.pendingChoices > 0 &&
+        ["Digit1", "Digit2", "Digit3"].includes(code)) {
+      const id = this.state.currentOffers[Number(code.slice(-1)) - 1];
+      const res = L.chooseUpgrade(this.state, id);
+      if (res.ok) {
+        this.banner.setText(res.label);
+        this.bannerUntil = this.time.now + 1500;
+        this.feedback("levelUp", this.state.player.x, this.state.player.y, "#ffd166");
+        audio.play("upgrade");
+      } else audio.play("denied");
+      return;
+    }
+    if (code === "Space" || code === "Enter") this.maybeStart();
+  }
+
+  readInput() {
+    const k = this.keys;
+    const pointer = this.input.activePointer;
+    const firing = pointer.isDown || k.SPACE.isDown;
+    return {
+      moveX: (k.D.isDown || k.RIGHT.isDown ? 1 : 0) - (k.A.isDown || k.LEFT.isDown ? 1 : 0),
+      moveY: (k.S.isDown || k.DOWN.isDown ? 1 : 0) - (k.W.isDown || k.UP.isDown ? 1 : 0),
+      // Mouse aim only while clicking; Space alone uses logic auto-aim.
+      aimX: pointer.isDown ? pointer.worldX : null,
+      aimY: pointer.isDown ? pointer.worldY : null,
+      firing,
+      dashPressed: !!(k.SHIFT && k.SHIFT.isDown && !this.prevShift),
+    };
+  }
+
+  update(time, deltaMs) {
+    const s = this.state;
+    if (s.status === "playing" && this.flow.screen === "playing") {
+      const input = this.readInput();
+      this.prevShift = !!(this.keys.SHIFT && this.keys.SHIFT.isDown);
+      if (input.moveX || input.moveY) this.tutorial.notify("moved");
+      // Hit-stop scales world time; fixed-step logic at 60Hz regardless
+      // of display refresh, capped so a backgrounded tab cannot spiral.
+      const timeScale = Math.min(this.hitStop.update(deltaMs / 1000),
+        this.slowMo.update(deltaMs / 1000));
+      const worldDt = (deltaMs / 1000) * timeScale;
+      this.accumulator = Math.min((this.accumulator || 0) + worldDt, 0.1);
+      while (this.accumulator >= 1 / 60) {
+        this.handleEvents(L.step(s, input, 1 / 60));
+        input.dashPressed = false;
+        this.accumulator -= 1 / 60;
+        if (s.status !== "playing") break;
+      }
+    }
+    this.particles.update(deltaMs / 1000);
+    this.trail.update(deltaMs / 1000);
+    if (s.player.dashTimer > 0) {
+      this.trail.add(s.player.x, s.player.y,
+        { angle: s.player.facing, color: "#4cc9f0",
+          reduceMotion: settings.reduceMotion });
+    }
+    this.floaters.update(deltaMs / 1000);
+    this.syncSprites();
+    this.syncFx();
+    this.updateHud(time);
+    this.updateShake(deltaMs);
+  }
+
+  feedback(event, x, y, color) {
+    const f = J.feedbackFor(event, settings);
+    this.traumaFx.add(f.trauma);
+    if (f.hitStop) this.hitStop.trigger(f.hitStop);
+    this.flash = Math.max(this.flash, f.flashAlpha);
+    if (x != null) this.particles.burst(x, y, { count: f.particles,
+      speed: 170, color: color || "#ffffff",
+      reduceMotion: settings.reduceMotion });
+  }
+
+  handleEvents(events) {
+    for (const ev of events) {
+      this.tutorial.notify(ev.type);
+      if (ev.type === "shoot") audio.play("shoot");
+      else if (ev.type === "hit") {
+        this.particles.burst(ev.x, ev.y, { count: 3, speed: 110,
+          color: "#ffe66d", reduceMotion: settings.reduceMotion });
+        audio.play("hit");
+      } else if (ev.type === "elite-spawn") {
+        this.banner.setText("ELITE " + ev.enemyType.toUpperCase() +
+          " — kill it for a pickup!");
+        this.bannerUntil = this.time.now + 1600;
+        audio.play("elite");
+      } else if (ev.type === "pickup-drop") {
+        this.floaters.add(ev.x, ev.y - 20,
+          ev.kind === "heart" ? "♥ heart" : "magnet!",
+          { color: ev.kind === "heart" ? "#ff5d8f" : "#4cc9f0", size: 17 });
+      } else if (ev.type === "pickup") {
+        this.feedback("heart", ev.x, ev.y,
+          ev.kind === "heart" ? "#ff5d8f" : "#4cc9f0");
+        this.floaters.add(ev.x, ev.y - 18,
+          ev.kind === "heart" ? "+" + ev.healed + " HP"
+            : "vacuumed " + ev.gems + " gems",
+          { color: "#ffd94d", size: 17 });
+        audio.play(ev.kind);
+      } else if (ev.type === "kill") {
+        const big = ev.enemyType === "tank";
+        this.feedback(ev.elite ? "eliteKill" : big ? "enemyDeath" : "enemyHit",
+          ev.x, ev.y,
+          "#" + ENEMY_COLORS[ev.enemyType].toString(16).padStart(6, "0"));
+        if (ev.elite) this.slowMo.trigger(0.35, 0.45);
+        const milestone = J.comboMilestone(ev.combo);
+        if (milestone) {
+          this.feedback("milestone", ev.x, ev.y, "#ffd94d");
+          this.floaters.add(ev.x, ev.y - 24, milestone,
+            { color: "#ffd94d", size: 21 });
+          audio.play("milestone");
+        }
+        audio.play("kill", { combo: ev.combo });
+      } else if (ev.type === "hurt") {
+        this.feedback("playerHurt", ev.x, ev.y, "#e05252");
+        audio.play("hurt");
+      } else if (ev.type === "gem") {
+        this.feedback("pickup", ev.x, ev.y, "#06d6a0");
+        audio.play("pickup", { combo: this.state.level });
+      } else if (ev.type === "dash") {
+        this.feedback("dash", ev.x, ev.y, "#4cc9f0");
+        audio.play("dash");
+      } else if (ev.type === "levelup") {
+        this.banner.setText(ev.offers
+          ? `Level ${ev.level} — choose an upgrade (1/2/3)`
+          : `Level ${ev.level} — ${ev.upgrade}`);
+        this.bannerUntil = this.time.now + 1800;
+        this.feedback("levelUp", this.state.player.x, this.state.player.y, "#ffd166");
+        audio.play("levelup");
+      } else if (ev.type === "phase") {
+        this.banner.setText(ev.banner);
+        this.bannerUntil = this.time.now + 2200;
+      } else if (ev.type === "surge") {
+        this.banner.setText("SURGE — " + ev.kind + "!");
+        this.bannerUntil = this.time.now + 1800;
+        this.traumaFx.add(0.25);
+        audio.play("denied", { pitch: 0.6 });
+      } else if (ev.type === "victory" || ev.type === "gameover") {
+        this.feedback(ev.type === "victory" ? "bossDeath" : "playerHurt",
+          this.state.player.x, this.state.player.y, "#ffd166");
+        audio.play(ev.type);
+        this.flow.go(ev.type);
+        this.saveEnd();
+      }
+    }
+  }
+
+  saveEnd() {
+    if (this.savedEnd) return;
+    this.savedEnd = true;
+    const prev = store.load(1);
+    let payload = prev.ok ? prev.data : S.freshPayload();
+    payload.progress.level = this.state.level;
+    payload.settings = settings;
+    payload.playtimeSec = Math.round(this.state.time);
+    payload = S.recordRun(payload, {
+      score: Math.floor(this.state.score),
+      grade: Shell.gradeRun(L.summary(this.state)).grade,
+      won: this.state.status === "victory",
+    });
+    store.save(1, payload);
+  }
+
+  syncFx() {
+    let i = 0;
+    this.particles.forEach((pt, alpha) => {
+      if (i >= this.particleSprites.length) return;
+      const sprite = this.particleSprites[i++];
+      sprite.setVisible(true).setPosition(pt.x, pt.y)
+        .setAlpha(alpha).setScale(pt.size / 4)
+        .setTint(parseInt(pt.color.slice(1), 16) || 0xffffff);
+    });
+    for (; i < this.particleSprites.length; i++) this.particleSprites[i].setVisible(false);
+    const ghosts = this.trail.list();
+    this.ghostSprites.forEach((sprite, idx) => {
+      const g = ghosts[idx];
+      if (!g) { sprite.setVisible(false); return; }
+      sprite.setVisible(true).setPosition(g.x, g.y)
+        .setRotation(g.angle).setAlpha(g.alpha).setTint(0x4cc9f0);
+    });
+    const list = this.floaters.list();
+    this.floaterTexts.forEach((text, idx) => {
+      const f = list[idx];
+      if (!f) { text.setVisible(false); return; }
+      text.setVisible(true).setPosition(f.x, f.y).setText(f.text)
+        .setColor(f.color).setAlpha(f.alpha).setScale(f.scale);
+    });
+    this.flashRect.setAlpha(this.flash);
+    this.flash *= 0.82;
+  }
+
+  syncSprites() {
+    const s = this.state;
+    const seen = new Set();
+    const sync = (entity, texture, depth) => {
+      seen.add(entity.id);
+      let sprite = this.sprites.get(entity.id);
+      if (!sprite) {
+        sprite = this.add.sprite(entity.x, entity.y, texture).setDepth(depth);
+        this.sprites.set(entity.id, sprite);
+      }
+      sprite.setPosition(entity.x, entity.y);
+      return sprite;
+    };
+    for (const e of s.enemies) {
+      const sprite = sync(e, "enemy-" + e.type, 3);
+      sprite.setAlpha(e.flash > 0 ? 0.55 : 1); // hit flash (alpha: tint can't whiten a color texture)
+      const hpFrac = Math.max(0, e.hp / e.maxHp);
+      // Elites read bigger + gold-tinted at any HP (not color-only: size too).
+      sprite.setScale((0.75 + 0.25 * hpFrac) * (e.elite ? 1.45 : 1));
+      if (e.elite) sprite.setTint(0xffd166); else sprite.clearTint();
+    }
+    for (const b of s.bullets) sync(b, "bullet", 4);
+    for (const gem of s.gems) sync(gem, "gem", 2);
+    for (const pk of s.pickups) {
+      const sprite = sync(pk, "pickup-" + pk.kind, 4);
+      // Pulse + blink in the last 3s: expiry must be readable.
+      const blink = pk.life < 3 && Math.floor(this.time.now / 160) % 2 === 0;
+      sprite.setAlpha(blink ? 0.3 : 1)
+        .setScale(1.25 + Math.sin(this.time.now / 180) * 0.15);
+    }
+    for (const [id, sprite] of this.sprites) {
+      if (!seen.has(id)) { sprite.destroy(); this.sprites.delete(id); }
+    }
+    const p = s.player;
+    this.playerSprite.setPosition(p.x, p.y).setRotation(p.facing);
+    // Blink during i-frames so invulnerability is readable, not a mystery.
+    this.playerSprite.setAlpha(p.invuln > 0 && Math.floor(this.time.now / 70) % 2 ? 0.35 : 1);
+  }
+
+  updateHud(time) {
+    const s = this.state;
+    const remain = Math.max(0, s.durationSec - s.time);
+    const mm = Math.floor(remain / 60), ss = String(Math.floor(remain % 60)).padStart(2, "0");
+    this.bgRect.setFillStyle(settings.highContrast ? 0x000000 : 0x171c28);
+    this.hud.setText(
+      `HP ${Math.ceil(s.player.hp)}/${s.player.maxHp}   Lv ${s.level} ` +
+      `(XP ${s.xp}/${s.xpNext})   Kills ${s.kills}   ` +
+      `Score ${Math.floor(s.score)}   Elites ${s.elitesKilled}   ` +
+      `Survive ${mm}:${ss}   ` +
+      (s.modifiers.length
+        ? s.modifiers.map((id) => L.modifierById(id).label).join(" + ") + "   "
+        : "") +
+      (s.player.dashCooldown > 0
+        ? `Dash ${s.player.dashCooldown.toFixed(1)}s` : "Dash ready (Shift)"));
+    if (time > this.bannerUntil) this.banner.setText("");
+    const grade = Shell.gradeRun(L.summary(s));
+    const saved = store.load(1);
+    const best = saved.ok && saved.data.records ? saved.data.records.bestScore
+      : saved.ok && saved.data.progress ? saved.data.progress.bestScore : null;
+    const bestGrade = saved.ok && saved.data.records
+      ? saved.data.records.bestGrade : null;
+    const overlays = {
+      menu: "ARENA SURVIVOR\nSurvive 3:00 — teach, spike, breathe, climax\n" +
+        (best ? "Best score " + best +
+          (bestGrade ? "  ·  Best grade " + bestGrade : "") + "\n" : "") +
+        "Click/Space start · M modifier run · O settings",
+      paused: "PAUSED\nP to resume · O settings · R restart",
+      gameover: `GAME OVER  Grade ${grade.grade}\n${grade.lines.join(" · ")}\nClick or R to retry`,
+      victory: `YOU SURVIVED!  Grade ${grade.grade}\n${grade.lines.join(" · ")}\nClick or R to play again`,
+      playing: "",
+    };
+    if (s.pendingChoices > 0 && this.flow.screen === "playing") {
+      this.overlay.setFontSize(24).setText(
+        "LEVEL " + s.level + " — CHOOSE (1/2/3)\n" +
+        s.currentOffers.map((id, i) => {
+          const u = L.upgradeById(id);
+          return (i + 1) + ". " + u.label + " — " + u.desc;
+        }).join("\n"));
+    } else if (this.flow.screen === "settings") {
+      this.overlay.setFontSize(20).setText("SETTINGS\n" +
+        settingsMenu.rows().map((r) =>
+          (r.selected ? "▶ " : "  ") + r.label + ":  " + r.display).join("\n") +
+        "\n↑/↓ choose · ←/→ adjust · O/Esc close");
+    } else {
+      this.overlay.setFontSize(30).setText(overlays[s.status]);
+    }
+    const tut = this.tutorial;
+    this.prompt.setText(
+      s.status === "playing" && !tut.done && tut.current
+        ? tut.current.text + "  (" + tut.progress.step + "/" + tut.progress.total + ")"
+        : s.status === "playing" && s.combo >= 3 ? "Combo x" + s.combo : "");
+  }
+
+  updateShake(deltaMs) {
+    const shake = this.traumaFx.update(deltaMs / 1000, settings);
+    this.cameras.main.setScroll(shake.x, shake.y);
+    this.cameras.main.setRotation(shake.rotation);
+  }
+}
+
+new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: "game",
+  width: 960,
+  height: 540,
+  backgroundColor: "#10131a",
+  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  scene: [ArenaScene],
+});
+</script>
+</body>
+</html>

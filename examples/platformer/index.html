@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platformer Template — game-dev plugin</title>
+<style>
+  body { margin: 0; background: #10131c; color: #e8eaf2;
+         font-family: system-ui, sans-serif; display: grid; place-items: center;
+         min-height: 100vh; }
+  canvas { background: #1a2033; border-radius: 8px; max-width: 96vw; }
+  p { opacity: .75; font-size: 14px; }
+</style>
+</head>
+<body>
+<div>
+  <canvas id="game" width="960" height="540"></canvas>
+  <p>←/→ or A/D move · Space/Z jump (hold = higher, ↓+jump drops through
+     platforms) · stomp enemies · key opens the door · hearts heal · flyers guard the air · one ★ per level ·
+     P pause · O settings · R restart · title: 1/2/3 select level, G generated level.
+     Three handcrafted levels; progress + settings save to localStorage.</p>
+</div>
+<script src="logic.js"></script>
+<script src="../shared/juice.js"></script>
+<script src="../shared/save-settings.js"></script>
+<script src="../shared/audio.js"></script>
+<script src="../shared/shell.js"></script>
+<script src="../shared/director.js"></script>
+<script>
+"use strict";
+const L = window.PlatformerLogic, J = window.Juice, S = window.SaveSettings;
+const Shell = window.GameShell;
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const TILE = L.CONFIG.tile;
+
+const store = S.createSaveStore(window.localStorage, { namespace: "platformer" });
+let settings = store.loadSettings();
+const menu = Shell.createSettingsMenu(settings, S.validateSettings);
+const audio = window.GameAudio.createAudio({ getSettings: () => settings });
+const flow = Shell.createScreenFlow("title");
+const tutorial = Shell.createTutorial([
+  { id: "move", text: "Move with ←/→ or A/D", event: "moved" },
+  { id: "jump", text: "Jump with Space — hold for higher", event: "jump" },
+  { id: "coin", text: "Collect coins, follow them over gaps", event: "coin" },
+  { id: "stomp", text: "Stomp enemies from above", event: "stomp" },
+  { id: "checkpoint", text: "Touch flags to set your respawn", event: "checkpoint" },
+]);
+
+let assistOn = false;
+const telemetry = Director.createTelemetry(512);
+let state = newGame();
+let flash = 0, fps = 60;
+const trauma = J.createTrauma({ seed: 11 });
+const hitStop = J.createHitStop();
+const squash = J.createSquash();
+const particles = J.createParticles(256);
+const trail = J.createTrail(20);
+const slowMo = J.createSlowMo();
+const floaters = J.createFloaters(32,
+  { reduceMotion: () => settings.reduceMotion });
+const keys = {};
+let jumpQueued = false;
+
+function unlockedLevel() {
+  const saved = store.load(1);
+  const lvl = saved.ok && saved.data.progress ? saved.data.progress.level : 1;
+  return Math.max(1, Math.min(3, lvl || 1));
+}
+function newGame(levelIndex) {
+  const s = L.createGame({ view: { w: canvas.width, h: canvas.height },
+    levelIndex: levelIndex || 0, assist: assistOn });
+  if (settings.difficulty === "easy") { s.player.maxHp = 5; s.player.hp = 5; }
+  if (settings.difficulty === "hard") { s.player.maxHp = 2; s.player.hp = 2; }
+  return s;
+}
+function newGenerated(seed) {
+  const s = L.createGame({ view: { w: canvas.width, h: canvas.height },
+    generated: { seed: seed == null ? (Math.random() * 1e9) | 0 : seed,
+      difficulty: settings.difficulty }, assist: assistOn });
+  if (settings.difficulty === "easy") { s.player.maxHp = 5; s.player.hp = 5; }
+  if (settings.difficulty === "hard") { s.player.maxHp = 2; s.player.hp = 2; }
+  return s;
+}
+function restart() {
+  // Generated runs retry the SAME seed (fair: learn the level);
+  // G on title rolls a new one.
+  state = state.generatedSeed != null
+    ? newGenerated(state.generatedSeed) : newGame();
+  L.startGame(state);
+  tutorial.reset();
+  particles.clear();
+  if (flow.screen !== "playing") { flow.go("title"); flow.go("playing"); }
+}
+function openSettings() {
+  // Settings opens from title/pause only (screen-flow rules): pause first.
+  if (flow.screen === "playing") { flow.go("paused"); L.togglePause(state); }
+  if (flow.go("settings")) audio.play("uiSelect");
+}
+function closeSettings() {
+  settings = menu.settings;
+  store.saveSettings(settings);
+  flow.closeSettings();
+  audio.play("uiSelect");
+}
+
+addEventListener("keydown", (e) => {
+  audio.unlock();
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space"].includes(e.code)) e.preventDefault();
+  if (flow.screen === "settings") {
+    const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+      KeyW: "up", KeyS: "down", KeyA: "left", KeyD: "right" };
+    if (map[e.code]) {
+      const changed = menu.handleKey(map[e.code]);
+      settings = menu.settings;
+      if (changed) { store.saveSettings(settings); audio.play("uiSelect"); }
+      else audio.play("uiMove");
+    }
+    if (e.code === "KeyO" || e.code === "Escape" || e.code === "Enter") closeSettings();
+    return;
+  }
+  if (!keys[e.code] && (e.code === "Space" || e.code === "KeyZ" || e.code === "ArrowUp")) jumpQueued = true;
+  keys[e.code] = true;
+  if (e.code === "KeyO") { openSettings(); return; }
+  if (e.code === "Enter") {
+    if (flow.screen === "title") { flow.go("playing"); L.startGame(state); audio.play("uiSelect"); }
+    else if (state.status === "level-complete") { L.advanceLevel(state); audio.play("levelup"); }
+    else if (state.status === "victory") restart();
+  }
+  if (e.code === "KeyP" || e.code === "Escape") {
+    if (flow.screen === "playing") { flow.go("paused"); L.togglePause(state); }
+    else if (flow.screen === "paused") { flow.go("playing"); L.togglePause(state); }
+  }
+  if (e.code === "KeyR") restart();
+  // A on title: pity-assist run (coyote/buffer widen after deaths, capped).
+  if (flow.screen === "title" && e.code === "KeyA") {
+    assistOn = !assistOn; state = newGame(); telemetry.record("assist", 0, assistOn ? 1 : 0);
+  }
+  if (flow.screen === "title" && e.code === "KeyG") {
+    state = newGenerated();
+    tutorial.reset();
+    flow.go("playing"); L.startGame(state); audio.play("uiSelect");
+  }
+  if (flow.screen === "title" &&
+      ["Digit1", "Digit2", "Digit3"].includes(e.code)) {
+    const idx = Number(e.code.slice(-1)) - 1;
+    if (idx < unlockedLevel()) {
+      state = newGame(idx);
+      tutorial.reset();
+      flow.go("playing"); L.startGame(state); audio.play("uiSelect");
+    } else audio.play("denied");
+  }
+});
+addEventListener("keyup", (e) => { keys[e.code] = false; });
+// Tab-switch / window blur: clear held keys (no stuck run) + auto-pause.
+function autoPause() {
+  for (const k in keys) keys[k] = false;
+  jumpQueued = false;
+  if (flow.screen === "playing") { flow.go("paused"); L.togglePause(state); }
+}
+addEventListener("blur", autoPause);
+if (document.addEventListener) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) autoPause();
+  });
+}
+canvas.addEventListener("pointerdown", () => {
+  audio.unlock();
+  if (flow.screen === "title") { flow.go("playing"); L.startGame(state); }
+  else if (state.status === "level-complete") L.advanceLevel(state);
+});
+
+function feedback(event, x, y, color) {
+  const f = J.feedbackFor(event, settings);
+  trauma.add(f.trauma);
+  if (f.hitStop) hitStop.trigger(f.hitStop);
+  flash = Math.max(flash, f.flashAlpha);
+  if (x != null) particles.burst(x, y, { count: f.particles, speed: 150,
+    color: color || "#fff", reduceMotion: settings.reduceMotion });
+}
+
+function handleEvents(events) {
+  for (const ev of events) {
+    tutorial.notify(ev.type);
+    const p = state.player;
+    if (ev.type === "jump") { squash.trigger(0.22); audio.play("jump"); }
+    if (ev.type === "land") {
+      squash.trigger(-Math.min(0.32, ev.fallSpeed / 2600));
+      if (ev.fallSpeed > 350) audio.play("land");
+      particles.burst(ev.x, ev.y, { count: 8, speed: 90, spread: Math.PI,
+        angle: -Math.PI / 2, gravity: 300, color: "#9aa7c7",
+        reduceMotion: settings.reduceMotion });
+    }
+    if (ev.type === "coin") {
+      feedback("pickup", ev.x, ev.y, "#ffd94d");
+      floaters.add(ev.x, ev.y - 14, "+100", { color: "#ffd94d" });
+      audio.play("coin", { combo: ev.collected % 8 });
+    }
+    if (ev.type === "stomp") {
+      squash.trigger(-0.25);
+      feedback("enemyDeath", ev.x, ev.y, "#7ee787");
+      floaters.add(ev.x, ev.y - 10, "+200", { color: "#7ee787" });
+      audio.play("stomp");
+    }
+    if (ev.type === "hurt") { feedback("playerHurt", ev.x, ev.y, "#e5534b"); audio.play("hurt"); }
+    if (ev.type === "respawn") { flash = Math.max(flash, 0.2); audio.play("denied"); }
+    if (ev.type === "spring") {
+      squash.trigger(0.35);
+      feedback("spring", ev.x, ev.y, "#7ee787");
+      audio.play("spring");
+    }
+    if (ev.type === "star") {
+      feedback("star", ev.x, ev.y, "#ffd94d");
+      slowMo.trigger(0.45, 0.4);
+      floaters.add(ev.x, ev.y - 16, "★ +500", { color: "#ffd94d", size: 20 });
+      audio.play("star");
+    }
+    if (ev.type === "key") {
+      feedback("key", ev.x, ev.y, "#ffd94d");
+      floaters.add(ev.x, ev.y - 16, "KEY!", { color: "#ffd94d", size: 19 });
+      audio.play("key");
+    }
+    if (ev.type === "door-open") {
+      feedback("door", ev.x, ev.y, "#c98a4b");
+      floaters.add(ev.x, ev.y - 16, "Door open!", { color: "#ffd94d" });
+      audio.play("door");
+    }
+    if (ev.type === "heart") {
+      feedback("heart", ev.x, ev.y, "#ff5d8f");
+      floaters.add(ev.x, ev.y - 16, "+1 ♥", { color: "#ff5d8f", size: 18 });
+      audio.play("heart");
+    }
+    if (ev.type === "checkpoint") {
+      floaters.add(ev.x, ev.y - 24, "Checkpoint", { color: "#7ee787" });
+      audio.play("checkpoint");
+    }
+    if (ev.type === "level-complete") {
+      feedback("levelUp", p.x + p.w / 2, p.y, "#7ee787");
+      audio.play("waveClear");
+      saveProgress(state.levelIndex + 2, false);
+    }
+    if (ev.type === "victory") {
+      feedback("bossDeath", p.x + p.w / 2, p.y, "#ffd94d");
+      audio.play("victory");
+      flow.go("victory");
+      saveProgress(3, true);
+    }
+  }
+}
+function saveProgress(level, isFinal) {
+  const prev = store.load(1);
+  let payload = prev.ok ? prev.data : S.freshPayload();
+  payload.progress.level = Math.max(level,
+    payload.progress.level || 1); // unlocks never regress
+  payload.progress.coins = state.coinsCollected;
+  payload.progress.stars = Math.max(state.starsCollected,
+    payload.progress.stars || 0);
+  payload.settings = settings;
+  payload.playtimeSec = Math.round(state.time);
+  if (isFinal) {
+    payload = S.recordRun(payload, { score: state.score,
+      grade: Shell.gradeRun(L.summary(state)).grade, won: true });
+  }
+  store.save(1, payload);
+}
+
+function panel(title, lines, footer) {
+  ctx.fillStyle = "rgba(10,13,22,.78)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#e8eaf2";
+  ctx.font = "bold 42px system-ui";
+  ctx.fillText(title, 480, 190);
+  ctx.font = "20px system-ui";
+  lines.forEach((line, i) => ctx.fillText(line, 480, 240 + i * 30));
+  ctx.fillStyle = "#9aa7c7";
+  ctx.font = "16px system-ui";
+  ctx.fillText(footer, 480, 240 + lines.length * 30 + 26);
+}
+function drawSettings() {
+  const rows = menu.rows();
+  panel("SETTINGS", rows.map((r) =>
+    (r.selected ? "▶ " : "  ") + r.label + ":  " + r.display),
+    "↑/↓ choose · ←/→ adjust · O/Esc close (saved automatically)");
+}
+
+function draw() {
+  const cam = state.camera;
+  const shake = trauma.update(1 / 60, settings);
+  ctx.save();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (settings.highContrast) {
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  // Parallax hills: two generated layers, no assets.
+  for (const [speed, color, base, amp] of [[0.2, "#141b2e", 430, 60], [0.45, "#182238", 470, 45]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.moveTo(0, canvas.height);
+    for (let x = 0; x <= canvas.width; x += 32) {
+      ctx.lineTo(x, base - Math.abs(Math.sin((x + cam.x * speed) * 0.008)) * amp);
+    }
+    ctx.lineTo(canvas.width, canvas.height); ctx.fill();
+  }
+  ctx.translate(-cam.x + shake.x, -cam.y + shake.y);
+  const lvl = state.level;
+  const x0 = Math.max(0, Math.floor(cam.x / TILE)), x1 = Math.min(lvl.width - 1, x0 + 32);
+  for (let ty = 0; ty < lvl.height; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      const cell = lvl.tiles[ty][tx];
+      if (cell === "#") {
+        ctx.fillStyle = settings.highContrast ? "#f5f5f5" : "#3b4a73"; ctx.fillRect(tx * TILE, ty * TILE, TILE, TILE);
+        ctx.fillStyle = "#4c5f8f"; ctx.fillRect(tx * TILE, ty * TILE, TILE, 5);
+      }
+      if (cell === "=") { ctx.fillStyle = "#8a6d3b"; ctx.fillRect(tx * TILE, ty * TILE, TILE, 8); }
+      if (cell === "^") {
+        ctx.fillStyle = "#e5534b";
+        ctx.beginPath();
+        ctx.moveTo(tx * TILE, (ty + 1) * TILE);
+        ctx.lineTo(tx * TILE + TILE / 2, ty * TILE + 8);
+        ctx.lineTo((tx + 1) * TILE, (ty + 1) * TILE);
+        ctx.fill();
+      }
+    }
+  }
+  const bob = Math.sin(state.time * 4) * 3;
+  ctx.fillStyle = "#ffd94d";
+  for (const coin of lvl.coins) {
+    if (coin.taken) continue;
+    ctx.beginPath(); ctx.arc(coin.x, coin.y + bob, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#b8860b";
+    ctx.beginPath(); ctx.arc(coin.x, coin.y + bob, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffd94d";
+  }
+  for (const spring of lvl.springs) {
+    ctx.fillStyle = "#7ee787";
+    ctx.fillRect(spring.x + 3, spring.y + 22, 26, 7);
+    ctx.strokeStyle = "#3fb950"; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(spring.x + 6, spring.y + 30);
+    ctx.lineTo(spring.x + 26, spring.y + 24);
+    ctx.lineTo(spring.x + 6, spring.y + 18);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#ffd94d";
+  ctx.font = "bold 26px system-ui";
+  ctx.textAlign = "center";
+  for (const star of lvl.stars) {
+    if (!star.taken) ctx.fillText("★", star.x, star.y + bob + 9);
+  }
+  for (const cp of lvl.checkpoints) {
+    ctx.fillStyle = cp.active ? "#7ee787" : "#5b6b8c";
+    ctx.fillRect(cp.x + 13, cp.y - 18, 5, 50);
+    ctx.beginPath();
+    ctx.moveTo(cp.x + 18, cp.y - 18); ctx.lineTo(cp.x + 34, cp.y - 10);
+    ctx.lineTo(cp.x + 18, cp.y - 2); ctx.fill();
+  }
+  for (const door of lvl.doors) {
+    ctx.fillStyle = door.open ? "rgba(140,100,60,.35)" : "#8a5a2b";
+    ctx.fillRect(door.x + 2, door.y - 30, 28, 62);
+    if (!door.open) {
+      ctx.fillStyle = "#ffd94d";
+      ctx.beginPath(); ctx.arc(door.x + 16, door.y + 2, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(door.x + 14, door.y + 2, 4, 9);
+    }
+  }
+  ctx.font = "bold 20px system-ui"; ctx.textAlign = "center";
+  for (const k of lvl.keys) {
+    if (!k.taken) { ctx.fillStyle = "#ffd94d"; ctx.fillText("⚿", k.x, k.y + bob + 7); }
+  }
+  for (const h of lvl.hearts) {
+    if (!h.taken) { ctx.fillStyle = "#ff5d8f"; ctx.fillText("♥", h.x, h.y + bob + 7); }
+  }
+  ctx.fillStyle = "#7ee787";
+  ctx.fillRect(lvl.goal.x + 6, lvl.goal.y - 26, 20, 58);
+  ctx.fillStyle = "#10131c";
+  ctx.font = "bold 16px system-ui";
+  ctx.fillText("★", lvl.goal.x + 9, lvl.goal.y + 2);
+  for (const g of trail.list()) {
+    ctx.globalAlpha = g.alpha;
+    ctx.fillStyle = g.color;
+    ctx.fillRect(g.x - 10, g.y - 12, 20, 24);
+  }
+  ctx.globalAlpha = 1;
+  for (const e of lvl.enemies) {
+    if (!e.alive) continue;
+    if (e.kind === "flyer") {
+      const flap = Math.sin(state.time * 18) * 6;
+      ctx.fillStyle = "#bc8cff";
+      ctx.beginPath();
+      ctx.moveTo(e.x + e.w / 2, e.y + 8);
+      ctx.lineTo(e.x - 8, e.y - 4 - flap);
+      ctx.lineTo(e.x + e.w + 8, e.y - 4 - flap);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = e.kind === "flyer" ? "#9b5de5" : "#e5534b";
+    ctx.fillRect(e.x, e.y, e.w, e.h);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(e.x + 5, e.y + 6, 4, 4);
+    ctx.fillRect(e.x + e.w - 9, e.y + 6, 4, 4);
+  }
+  particles.forEach((pt, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  });
+  ctx.globalAlpha = 1;
+  const p = state.player;
+  const blink = p.invuln > 0 && Math.floor(state.time * 14) % 2 === 0;
+  if (!blink) {
+    const sc = squash.update(1 / 60);
+    const w = p.w * sc.sx, h = p.h * sc.sy;
+    ctx.fillStyle = settings.highContrast ? "#ffe600" : "#58a6ff";
+    ctx.fillRect(p.x + (p.w - w) / 2, p.y + p.h - h, w, h);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(p.x + p.w / 2 + p.facing * 5 - 2, p.y + 8, 4, 4);
+  }
+  for (const f of floaters.list()) {
+    ctx.globalAlpha = f.alpha;
+    ctx.fillStyle = f.color;
+    ctx.font = "bold " + Math.round(f.size * f.scale) + "px system-ui";
+    ctx.textAlign = "center";
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  if (flash > 0.003) {
+    ctx.fillStyle = "rgba(255,240,220," + flash.toFixed(3) + ")";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    flash *= 0.82;
+  }
+  // HUD
+  ctx.fillStyle = "#e8eaf2";
+  ctx.font = "bold 18px system-ui";
+  ctx.textAlign = "left";
+  ctx.fillText("♥".repeat(Math.max(0, p.hp)) + "  " + state.levelName +
+    "  Score " + state.score + "  Coins " + state.coinsCollected +
+    "  ★" + state.starsCollected + "/3" +
+    (state.hasKey ? "  ⚿" : "") +
+    "  " + state.levelTime.toFixed(1) + "s" +
+    (settings.showFps ? "  " + Math.round(fps) + "fps" : ""), 16, 28);
+  if (flow.screen === "playing" && !tutorial.done && tutorial.current) {
+    ctx.textAlign = "center";
+    ctx.font = "bold 19px system-ui";
+    ctx.fillStyle = "#ffd94d";
+    ctx.fillText(tutorial.current.text + "  (" + tutorial.progress.step +
+      "/" + tutorial.progress.total + ")", 480, 60);
+  } else if (flow.screen === "playing" && state.teach && state.levelTime < 6) {
+    ctx.textAlign = "center"; ctx.font = "17px system-ui"; ctx.fillStyle = "#9aa7c7";
+    ctx.fillText(state.teach, 480, 60);
+  }
+  if (flow.screen === "title") {
+    const saved = store.load(1);
+    const rec = saved.ok ? saved.data.records : null;
+    panel("PLATFORMER", [
+      "Three levels: First Steps · Coin Ridge · The Gauntlet (+ G: generated)",
+      "Move ←/→ · Jump Space (hold = higher) · Stomp · Springs · ★",
+      rec && rec.bestScore
+        ? "Best score " + rec.bestScore +
+          (rec.bestGrade ? " · Best grade " + rec.bestGrade : "") +
+          " · Runs " + rec.runs
+        : "No saved run yet",
+    ], "Enter start · 1/2/3 level (unlocked " + unlockedLevel() +
+       "/3) · G generated · O settings");
+  } else if (flow.screen === "paused") {
+    panel("PAUSED", ["Score " + state.score + " · " + state.levelName],
+      "P/Esc resume · O settings · R restart");
+  } else if (flow.screen === "settings") {
+    drawSettings();
+  } else if (state.status === "level-complete") {
+    panel(state.levelName + " CLEAR!", [
+      "Time " + state.levelTime.toFixed(1) + "s (par " + state.parTimeSec + "s)",
+      "Score " + state.score + " · Coins " + state.coinsCollected +
+        " · ★" + state.starsCollected + "/3 · Deaths " + state.deaths,
+    ], "Enter for next level");
+  } else if (state.status === "victory") {
+    const g = Shell.gradeRun(L.summary(state));
+    panel("YOU WIN!  Grade " + g.grade, g.lines,
+      "Progress saved · Enter/R to play again");
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const realDt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  fps = fps * 0.95 + (realDt > 0 ? 1 / realDt : 60) * 0.05;
+  const dt = realDt * Math.min(hitStop.update(realDt), slowMo.update(realDt));
+  if (flow.screen === "playing") {
+    if (Math.abs(state.player.vx) > 40) tutorial.notify("moved");
+    const input = {
+      left: keys.ArrowLeft || keys.KeyA,
+      right: keys.ArrowRight || keys.KeyD,
+      down: keys.ArrowDown || keys.KeyS,
+      jumpHeld: keys.Space || keys.KeyZ || keys.ArrowUp,
+      jumpPressed: jumpQueued,
+    };
+    jumpQueued = false;
+    const steps = Math.max(1, Math.ceil(dt / (1 / 120)));
+    for (let i = 0; i < steps; i++) {
+      handleEvents(L.step(state, i === 0 ? input : { ...input, jumpPressed: false }, dt / steps));
+    }
+  }
+  particles.update(realDt);
+  floaters.update(realDt);
+  trail.update(realDt);
+  if (flow.screen === "playing" && state.player.vy < -520) {
+    trail.add(state.player.x + 12, state.player.y + 14,
+      { color: "#58a6ff", reduceMotion: settings.reduceMotion });
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

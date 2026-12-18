@@ -1,0 +1,18 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/gem.gd" id="1"]
+
+[sub_resource type="CircleShape2D" id="shape"]
+radius = 7.0
+
+[node name="Gem" type="Area2D"]
+collision_layer = 8
+collision_mask = 0
+script = ExtResource("1")
+
+[node name="Visual" type="Polygon2D" parent="."]
+color = Color(0.024, 0.839, 0.627, 1)
+polygon = PackedVector2Array(0, -8, 6, 0, 0, 8, -6, 0)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("shape")

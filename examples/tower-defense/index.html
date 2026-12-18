@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tower Defense Template — game-dev plugin</title>
+<style>
+  body { margin: 0; background: #10131c; color: #e8eaf2;
+         font-family: system-ui, sans-serif; display: grid; place-items: center;
+         min-height: 100vh; }
+  canvas { background: #182036; border-radius: 8px; max-width: 96vw; }
+  p { opacity: .75; font-size: 14px; max-width: 768px; }
+</style>
+</head>
+<body>
+<div>
+  <canvas id="game" width="768" height="560"></canvas>
+  <p>1/2/3/4 choose arrow/cannon/frost/sniper · frost+cannon = shatter (+50% splash on slowed) · click a cell to build (mazing works,
+     sealing the path is rejected) · click a tower to select, U upgrade,
+     X sell, T targeting mode · Q meteor at cursor · W frost nova ·
+     Space start wave · F speed 1×/2×/3× · P pause · O settings ·
+     R restart. Survive 15 authored waves.</p>
+</div>
+<script src="logic.js"></script>
+<script src="../shared/juice.js"></script>
+<script src="../shared/save-settings.js"></script>
+<script src="../shared/audio.js"></script>
+<script src="../shared/shell.js"></script>
+<script src="../shared/director.js"></script>
+<script>
+"use strict";
+const L = window.TowerDefenseLogic, J = window.Juice, S = window.SaveSettings;
+const Shell = window.GameShell;
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const TILE = L.CONFIG.grid.tile, COLS = L.CONFIG.grid.cols, ROWS = L.CONFIG.grid.rows;
+const HUD_H = 80;
+
+const store = S.createSaveStore(window.localStorage, { namespace: "tower-defense" });
+let settings = store.loadSettings();
+const menu = Shell.createSettingsMenu(settings, S.validateSettings);
+const audio = window.GameAudio.createAudio({ getSettings: () => settings });
+const flow = Shell.createScreenFlow("title");
+const tutorial = Shell.createTutorial([
+  { id: "build", text: "Click a cell near the path to build a tower (50g)", event: "built" },
+  { id: "wave", text: "Press Space to start wave 1", event: "wave-started" },
+  { id: "upgrade", text: "Click a tower, press U to upgrade it", event: "upgraded" },
+]);
+let flash = 0, killStreak = 0, fps = 60;
+const hitStop = J.createHitStop();
+
+function newGame(endless) {
+  const opts = settings.difficulty === "easy" ? { startGold: 240, startLives: 30 }
+    : settings.difficulty === "hard" ? { startGold: 150, startLives: 15 } : {};
+  opts.endless = !!endless;
+  opts.comeback = !!comebackOn;
+  opts.seed = (Math.random() * 1e9) | 0;
+  return L.createGame(opts);
+}
+let comebackOn = false;
+const telemetry = Director.createTelemetry(512);
+let state = newGame();
+let selectedType = "arrow";
+let selectedTowerId = null;
+let hover = null;
+let speed = 1;
+let savedEnd = false;
+let message = waveMessage();
+function waveMessage() {
+  const pv = L.wavePreview(
+    state.endless ? state.wave + 1
+      : Math.min(L.CONFIG.totalWaves, state.wave + 1),
+    { endless: state.endless, seed: state.seed });
+  return "Wave " + pv.wave + " \"" + pv.name + "\" (" + pv.intent + "): " +
+    pv.composition.map((g) => g.count + " " + g.type).join(", ") + ". " + pv.tip;
+}
+const trauma = J.createTrauma({ seed: 5 });
+const particles = J.createParticles(384);
+const floaters = J.createFloaters(48,
+  { reduceMotion: () => settings.reduceMotion });
+const COLORS = { arrow: "#58a6ff", cannon: "#e8a13a", frost: "#7ee8fa",
+  sniper: "#7ee787",
+  grunt: "#e5534b", runner: "#f0883e", swarm: "#bc8cff", brute: "#ff7b72" };
+
+function restart(endless) {
+  state = newGame(endless == null ? state.endless : endless);
+  selectedTowerId = null;
+  savedEnd = false;
+  killStreak = 0;
+  tutorial.reset();
+  message = waveMessage();
+  particles.clear();
+  if (flow.screen !== "playing") { flow.go("title"); flow.go("playing"); }
+}
+function feedback(event, x, y, color) {
+  const f = J.feedbackFor(event, settings);
+  trauma.add(f.trauma);
+  if (f.hitStop) hitStop.trigger(f.hitStop);
+  flash = Math.max(flash, f.flashAlpha);
+  if (x != null) particles.burst(x, y, { count: f.particles, speed: 150,
+    color: color || "#fff", reduceMotion: settings.reduceMotion });
+}
+
+canvas.addEventListener("mousemove", (e) => {
+  const r = canvas.getBoundingClientRect();
+  const x = (e.clientX - r.left) * (canvas.width / r.width);
+  const y = (e.clientY - r.top) * (canvas.height / r.height) - HUD_H;
+  hover = { col: Math.floor(x / TILE), row: Math.floor(y / TILE) };
+});
+canvas.addEventListener("click", () => {
+  audio.unlock();
+  if (flow.screen === "title") { flow.go("playing"); audio.play("uiSelect"); return; }
+  if (flow.screen !== "playing") return;
+  if (!hover || state.status === "victory" || state.status === "gameover") return;
+  const existing = L.towerAt(state, hover.col, hover.row);
+  if (existing) { selectedTowerId = existing.id; return; }
+  const res = L.placeTower(state, selectedType, hover.col, hover.row);
+  if (res.ok) {
+    selectedTowerId = res.tower.id;
+    message = selectedType + " built. Gold " + state.gold + ".";
+    tutorial.notify("built");
+    audio.play("build");
+    particles.burst(res.tower.x, res.tower.y, { count: 10, speed: 90,
+      color: COLORS[selectedType], reduceMotion: settings.reduceMotion });
+  } else {
+    message = "Cannot build: " + res.reason.replace(/-/g, " ") + ".";
+    audio.play("denied");
+  }
+});
+function autoPause() {
+  if (flow.screen === "playing") flow.go("paused");
+}
+addEventListener("blur", autoPause);
+if (document.addEventListener) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) autoPause();
+  });
+}
+function cast(id) {
+  const c = hover ? L.cellCenter(hover.col, hover.row) : null;
+  const res = id === "meteor" && c
+    ? L.castAbility(state, id, c.x, c.y) : L.castAbility(state, id);
+  if (res.ok) {
+    handleEvents(res.events);
+    message = (id === "meteor" ? "Meteor" : "Frost nova") +
+      " hit " + res.hits + " enemies.";
+  } else {
+    message = "Ability not ready: " + res.reason.replace(/-/g, " ") +
+      (res.remainingSec ? " (" + Math.ceil(res.remainingSec) + "s)" : "") + ".";
+    audio.play("denied");
+  }
+}
+addEventListener("keydown", (e) => {
+  audio.unlock();
+  if (flow.screen === "settings") {
+    const map = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+    if (map[e.code]) {
+      const changed = menu.handleKey(map[e.code]);
+      settings = menu.settings;
+      if (changed) { store.saveSettings(settings); audio.play("uiSelect"); }
+      else audio.play("uiMove");
+    }
+    if (e.code === "KeyO" || e.code === "Escape" || e.code === "Enter") {
+      settings = menu.settings; store.saveSettings(settings);
+      flow.closeSettings(); audio.play("uiSelect");
+    }
+    return;
+  }
+  if (e.code === "KeyO") {
+    if (flow.screen === "playing") flow.go("paused");
+    flow.go("settings");
+    return;
+  }
+  if (e.code === "Enter" && flow.screen === "title") { flow.go("playing"); return; }
+  if (e.code === "KeyE" && flow.screen === "title") {
+    restart(true); audio.play("uiSelect"); return;
+  }
+  // C on title: comeback-grant run (capped anti-spiral gold).
+  if (e.code === "KeyC" && flow.screen === "title") {
+    comebackOn = !comebackOn; restart(false);
+    telemetry.record("comeback", 0, comebackOn ? 1 : 0);
+    audio.play("uiSelect"); return;
+  }
+  if (e.code === "KeyP" || e.code === "Escape") {
+    if (flow.screen === "playing") flow.go("paused");
+    else if (flow.screen === "paused") flow.go("playing");
+    return;
+  }
+  if (flow.screen !== "playing") { if (e.code === "KeyR") restart(); return; }
+  if (e.code === "Digit1") selectedType = "arrow";
+  if (e.code === "Digit2") selectedType = "cannon";
+  if (e.code === "Digit3") selectedType = "frost";
+  if (e.code === "Digit4") selectedType = "sniper";
+  if (e.code === "KeyF") speed = speed % 3 + 1;
+  if (e.code === "KeyQ") cast("meteor");
+  if (e.code === "KeyW") cast("frostNova");
+  if (e.code === "KeyR") restart();
+  if (e.code === "Space") {
+    e.preventDefault();
+    const res = L.startWave(state);
+    if (res.ok) {
+      tutorial.notify("wave-started");
+      audio.play("uiSelect");
+      message = "Wave " + state.wave + " \"" + res.spec.name + "\" incoming!";
+    } else { message = "Wave already running."; audio.play("denied"); }
+  }
+  if (selectedTowerId != null && e.code === "KeyU") {
+    const res = L.upgradeTower(state, selectedTowerId);
+    message = res.ok ? "Upgraded to level " + res.tower.level + "."
+      : "Cannot upgrade: " + res.reason.replace(/-/g, " ") + ".";
+    if (res.ok) { tutorial.notify("upgraded"); audio.play("upgrade");
+      particles.burst(res.tower.x, res.tower.y, { count: 16, speed: 120,
+        color: "#ffd94d", reduceMotion: settings.reduceMotion }); }
+    else audio.play("denied");
+  }
+  if (selectedTowerId != null && e.code === "KeyX") {
+    const res = L.sellTower(state, selectedTowerId);
+    if (res.ok) { message = "Sold for " + res.refund + " gold."; selectedTowerId = null; audio.play("sell"); }
+  }
+  if (selectedTowerId != null && e.code === "KeyT") {
+    const tower = state.towers.find((t) => t.id === selectedTowerId);
+    if (tower) {
+      const modes = L.TARGETING_MODES;
+      const next = modes[(modes.indexOf(tower.targeting) + 1) % modes.length];
+      L.setTargeting(state, tower.id, next);
+      message = "Targeting: " + next + ".";
+    }
+  }
+});
+
+function handleEvents(events) {
+  for (const ev of events) {
+    if (ev.type === "shoot" && ev.towerType === "cannon") audio.play("shoot", { pitch: 0.5 });
+    if (ev.type === "kill") {
+      killStreak++;
+      floaters.add(ev.x, ev.y - 10, "+" + ev.reward, { color: "#ffd94d", size: 13 });
+      const milestone = J.comboMilestone(killStreak);
+      if (milestone) {
+        feedback("milestone", ev.x, ev.y, "#ffd94d");
+        floaters.add(ev.x, ev.y - 30, milestone, { color: "#ffd94d", size: 19 });
+        audio.play("milestone");
+      }
+      feedback(ev.enemyType === "brute" ? "enemyDeath" : "enemyHit",
+        ev.x, ev.y, COLORS[ev.enemyType]);
+      audio.play("kill", { combo: Math.min(12, killStreak) });
+    }
+    if (ev.type === "splash") feedback("enemyHit", ev.x, ev.y, "#e8a13a");
+    if (ev.type === "shatter") {
+      feedback("shatter", ev.x, ev.y, "#7ee8fa");
+      audio.play("shatter");
+    }
+    if (ev.type === "shoot" && ev.towerType === "sniper") {
+      audio.play("shoot", { pitch: 1.6 });
+      particles.burst(ev.x, ev.y, { count: 4, speed: 70, color: "#7ee787",
+        reduceMotion: settings.reduceMotion });
+    }
+    if (ev.type === "ability") {
+      const cx = ev.x == null ? canvas.width / 2 : ev.x;
+      const cy = ev.y == null ? 240 : ev.y;
+      feedback("ability", cx, cy, ev.ability === "meteor" ? "#e8a13a" : "#7ee8fa");
+      audio.play(ev.ability === "meteor" ? "meteor" : "freeze");
+    }
+    if (ev.type === "leak") {
+      killStreak = 0;
+      feedback("playerHurt", ev.x, ev.y, "#e5534b");
+      audio.play("leak");
+      message = ev.enemyType + " leaked! Lives " + ev.lives + ".";
+    }
+    if (ev.type === "wave-clear") {
+      audio.play("waveClear");
+      message = "Wave " + ev.wave + " clear! Bonus " + ev.bonus +
+        " + interest " + ev.interest + ". " +
+        (state.endless || ev.wave < L.CONFIG.totalWaves ? waveMessage() : "");
+      const prev = store.load(1);
+      const payload = prev.ok ? prev.data : S.freshPayload();
+      payload.progress.level = Math.max(ev.wave, payload.progress.level || 0);
+      payload.progress.gold = ev.gold;
+      payload.settings = settings;
+      store.save(1, payload);
+    }
+    if (ev.type === "victory" || ev.type === "gameover") {
+      message = ev.type === "victory"
+        ? "Victory! " + ev.lives + " lives left. R to replay."
+        : "Game over on wave " + ev.wave + ". R to retry.";
+      audio.play(ev.type); flow.go(ev.type);
+      if (!savedEnd) {
+        savedEnd = true;
+        const prev = store.load(1);
+        let payload = prev.ok ? prev.data : S.freshPayload();
+        payload.progress.level = state.wave;
+        payload.settings = settings;
+        payload = S.recordRun(payload, {
+          score: L.summary(state).score,
+          grade: Shell.gradeRun(L.summary(state)).grade,
+          won: ev.type === "victory",
+        });
+        store.save(1, payload);
+      }
+    }
+  }
+}
+
+function draw() {
+  const shake = trauma.update(1 / 60, settings);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(shake.x, HUD_H + shake.y);
+
+  // Grid + path preview (the BFS route enemies will actually take)
+  for (let row = 0; row < ROWS; row++) {
+    for (let col = 0; col < COLS; col++) {
+      ctx.fillStyle = settings.highContrast
+        ? ((col + row) % 2 ? "#111" : "#000")
+        : ((col + row) % 2 ? "#1b2440" : "#182036");
+      ctx.fillRect(col * TILE, row * TILE, TILE, TILE);
+    }
+  }
+  ctx.strokeStyle = "rgba(126,231,135,.45)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  state.path.forEach((c, i) => {
+    const p = L.cellCenter(c.col, c.row);
+    if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+  });
+  ctx.stroke();
+  ctx.fillStyle = "#e5534b";
+  ctx.font = "bold 13px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("SPAWN", TILE / 2, 4.5 * TILE + 4);
+  ctx.fillStyle = "#7ee787";
+  ctx.fillText("BASE", 15.5 * TILE, 4.5 * TILE + 4);
+
+  if (hover && hover.col >= 0 && hover.col < COLS && hover.row >= 0 && hover.row < ROWS) {
+    ctx.strokeStyle = "#e8eaf2";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(hover.col * TILE + 1, hover.row * TILE + 1, TILE - 2, TILE - 2);
+    if (!L.towerAt(state, hover.col, hover.row)) {
+      const c = L.cellCenter(hover.col, hover.row);
+      ctx.strokeStyle = "rgba(232,234,242,.3)";
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, L.towerStats(selectedType, 1).range, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  for (const t of state.towers) {
+    ctx.fillStyle = COLORS[t.type];
+    ctx.fillRect(t.x - 17, t.y - 17, 34, 34);
+    ctx.fillStyle = "#10131c";
+    ctx.font = "bold 15px system-ui";
+    ctx.fillText(t.type[0].toUpperCase(), t.x, t.y + 5);
+    ctx.fillStyle = "#ffd94d";
+    for (let i = 0; i < t.level; i++) ctx.fillRect(t.x - 12 + i * 9, t.y + 20, 6, 3);
+    if (t.id === selectedTowerId) {
+      ctx.strokeStyle = "#ffd94d";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, L.towerStats(t.type, t.level).range, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  for (const e of state.enemies) {
+    ctx.fillStyle = e.flash > 0 ? "#ffffff" : COLORS[e.type];
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill();
+    if (e.slowFactor > 0) {
+      ctx.strokeStyle = "#7ee8fa"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.radius + 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#0d1117";
+    ctx.fillRect(e.x - 14, e.y - e.radius - 9, 28, 4);
+    ctx.fillStyle = "#7ee787";
+    ctx.fillRect(e.x - 14, e.y - e.radius - 9, 28 * Math.max(0, e.hp / e.maxHp), 4);
+  }
+
+  ctx.fillStyle = "#e8eaf2";
+  for (const p of state.projectiles) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.splashRadius > 0 ? 5 : p.towerType === "sniper" ? 4 : 3,
+      0, Math.PI * 2);
+    ctx.fill();
+  }
+  particles.forEach((pt, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - pt.size / 2, pt.y - pt.size / 2, pt.size, pt.size);
+  });
+  ctx.globalAlpha = 1;
+  for (const f of floaters.list()) {
+    ctx.globalAlpha = f.alpha;
+    ctx.fillStyle = f.color;
+    ctx.font = "bold " + Math.round(f.size * f.scale) + "px system-ui";
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+
+  // HUD
+  ctx.fillStyle = "#e8eaf2";
+  ctx.textAlign = "left";
+  ctx.font = "bold 18px system-ui";
+  const nextWave = state.endless
+    ? state.wave + (state.status === "build" ? 1 : 0)
+    : Math.min(L.CONFIG.totalWaves, state.wave + (state.status === "build" ? 1 : 0));
+  const prog = L.waveProgress(state);
+  const cd = state.abilityCooldowns;
+  ctx.fillText("Gold " + state.gold + "   Lives " + state.lives +
+    "   Wave " + state.wave + (state.endless ? "/∞ endless" : "/" + L.CONFIG.totalWaves) +
+    (state.status === "wave"
+      ? " (" + prog.remaining + "/" + prog.total + " left)" : "") +
+    "   Kills " + state.kills + "   " + speed + "×" +
+    "   Q meteor " + (cd.meteor > 0 ? Math.ceil(cd.meteor) + "s" : "ready") +
+    " · W nova " + (cd.frostNova > 0 ? Math.ceil(cd.frostNova) + "s" : "ready"),
+    14, 26);
+  ctx.font = "14px system-ui";
+  const sel = state.towers.find((t) => t.id === selectedTowerId);
+  const buildInfo = ["arrow", "cannon", "frost", "sniper"].map((type, i) =>
+    (i + 1) + " " + type + " " + L.CONFIG.towers[type].cost + "g" +
+    (type === selectedType ? " ◀" : "")).join("   ");
+  const preview = sel ? L.upgradePreview(state, sel.id) : null;
+  ctx.fillText(sel
+    ? sel.type + " lv" + sel.level + " · targeting " + sel.targeting +
+      " · kills " + sel.kills + " · DPS " + preview.current.dps.toFixed(1) +
+      (preview.next ? "→" + preview.next.dps.toFixed(1) : "") +
+      " · U upgrade" +
+      (preview.cost ? " (" + preview.cost + "g" +
+        (preview.affordable ? "" : ", need gold") + ")" : " (max)") +
+      " · X sell (" + preview.sellRefund + "g) · T targeting"
+    : buildInfo + "   ·   next wave HP " +
+      (state.status === "build"
+        ? L.waveSpec(nextWave, { endless: state.endless, seed: state.seed }).totalHp
+        : "—"),
+    14, 50);
+  ctx.fillStyle = "#9aa7c7";
+  ctx.fillText(message, 14, 72);
+  if (flash > 0.003) {
+    ctx.fillStyle = "rgba(255,240,220," + flash.toFixed(3) + ")";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    flash *= 0.82;
+  }
+  if (settings.showFps) {
+    ctx.textAlign = "right"; ctx.font = "14px system-ui"; ctx.fillStyle = "#9aa7c7";
+    ctx.fillText(Math.round(fps) + "fps", canvas.width - 12, 26);
+  }
+  const panel = (title, lines, footer) => {
+    ctx.fillStyle = "rgba(10,13,22,.8)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.textAlign = "center"; ctx.fillStyle = "#e8eaf2";
+    ctx.font = "bold 38px system-ui";
+    ctx.fillText(title, canvas.width / 2, 170);
+    ctx.font = "18px system-ui";
+    lines.forEach((line, i) => ctx.fillText(line, canvas.width / 2, 218 + i * 28));
+    ctx.fillStyle = "#9aa7c7"; ctx.font = "15px system-ui";
+    ctx.fillText(footer, canvas.width / 2, 218 + lines.length * 28 + 22);
+  };
+  if (flow.screen === "title") {
+    const saved = store.load(1);
+    const rec = saved.ok ? saved.data.records : null;
+    panel("TOWER DEFENSE", [
+      "15 authored waves: teach, spike, breathe, climax (E: endless)",
+      "Build arrow/cannon/frost/sniper, maze the path, upgrade",
+      rec && rec.bestScore
+        ? "Best score " + rec.bestScore +
+          (rec.bestGrade ? " · Best grade " + rec.bestGrade : "") +
+          " · Runs " + rec.runs + " · Wins " + rec.wins
+        : waveMessage(),
+    ], "Enter/click start · E endless mode · O settings");
+  } else if (flow.screen === "paused") {
+    panel("PAUSED", ["Wave " + state.wave + " · Gold " + state.gold +
+      " · Lives " + state.lives], "P/Esc resume · O settings · R restart");
+  } else if (flow.screen === "settings") {
+    panel("SETTINGS", menu.rows().map((r) =>
+      (r.selected ? "▶ " : "  ") + r.label + ":  " + r.display),
+      "↑/↓ choose · ←/→ adjust · O/Esc close");
+  } else if (state.status === "victory" || state.status === "gameover") {
+    const g = Shell.gradeRun(L.summary(state));
+    panel((state.status === "victory" ? "VICTORY" : "GAME OVER") +
+      "  Grade " + g.grade, g.lines, "R to play again");
+  } else if (!tutorial.done && tutorial.current) {
+    ctx.textAlign = "center"; ctx.font = "bold 17px system-ui";
+    ctx.fillStyle = "#ffd94d";
+    ctx.fillText(tutorial.current.text + "  (" + tutorial.progress.step +
+      "/" + tutorial.progress.total + ")", canvas.width / 2, HUD_H + 24);
+  }
+}
+
+let last = performance.now();
+function frame(now) {
+  const realDt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  fps = fps * 0.95 + (realDt > 0 ? 1 / realDt : 60) * 0.05;
+  const dt = realDt * hitStop.update(realDt);
+  if (flow.screen === "playing") {
+    for (let i = 0; i < speed; i++) handleEvents(L.step(state, dt));
+  }
+  particles.update(realDt);
+  floaters.update(realDt);
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

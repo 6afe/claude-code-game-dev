@@ -5,6 +5,50 @@ description: Plan and run structured playtests — test plans, telemetry event d
 
 # Playtesting & Player Insight
 
+## Execution contract (medium-effort proof) — mandatory, read first
+
+This workflow is built to survive **medium effort**: effort changes how
+deep each step goes, never which steps exist. A shorter answer that
+skips a step is a failed answer, not an efficient one.
+
+### Default parameters (fill before starting; user values override)
+
+| Parameter | Default |
+|---|---|
+| Questions | falsifiable, mapped to metrics before recruiting |
+| Thresholds | numeric pass/fail pre-registered |
+| Observation | timestamped, verbatim quotes, severity |
+| Triage | frequency x severity x fix cost, owner + deadline |
+
+### Numbered checklist (execute in order; do not reorder or merge)
+
+1. [ ] Write questions + metrics
+2. [ ] Set session protocol (briefing, tasks, intervention)
+3. [ ] Design telemetry + verify firing
+4. [ ] Plan funnel analysis
+5. [ ] Triage findings with scores
+6. [ ] Decide A/B only with traffic math
+7. [ ] Sweep pitfalls
+
+### Anti-skip rules
+
+1. State the filled defaults and every assumption up front; ask a
+   question only when a required input has no safe default and guessing
+   could lose data, spend currency, or copy protected design.
+2. Check a box only with evidence: `file:line`, a computed number, a
+   command/test output, or the produced artifact itself. "Done" with no
+   evidence counts as unchecked.
+3. `N/A` is allowed only for: A/B only when traffic math proves it impossible, number stated. Every other unchecked box makes
+   the result **INCOMPLETE** — say so in the first line.
+4. **GATE:** Leading questions, post-hoc thresholds, or findings without triage owner = FAIL
+5. End with a checklist status table (`Step | PASS/FAIL/N-A | Evidence`)
+   plus an `Unverified:` line naming what never ran. If the gate fails,
+   lead with FAIL/INCOMPLETE/BLOCKED and the next concrete fix; never
+   call the work done, ready, or proven beyond the evidence.
+6. Never substitute a summary for the artifact: code, tables, numbers,
+   and file paths the checklist asks for must actually appear.
+
+
 A playtest without a question is just watching people play. Decide what
 you need to learn, instrument for it, observe behaviour (not opinions),
 and triage ruthlessly. Five well-observed testers beat five hundred
@@ -135,3 +179,12 @@ check against your design goals.
 - [ ] Funnel segmented; biggest relative drop identified
 - [ ] Issues scored frequency × severity × cost; blockers first
 - [ ] Findings turned into dated decisions with owners
+
+## Telemetry you can audit (v1.10)
+
+`Director.createTelemetry(cap)` is a bounded ring (drops counted,
+never a memory leak) with `funnel(steps)` conversion and
+`percentile(type, p)`. Pre-register funnel steps before the
+session (start → level2 → win), report fromFirst rates with n,
+and pair with replay checksums so a reported bug carries a
+reproducible seed + divergence frame, not a vibe.

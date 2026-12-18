@@ -3,6 +3,51 @@ description: Audit a game codebase for performance problems and produce a priori
 argument-hint: [engine: godot|unity|phaser] [optional path or symptom]
 ---
 
+## Execution contract (medium-effort proof) — mandatory, read first
+
+This workflow is built to survive **medium effort**: effort changes how
+deep each step goes, never which steps exist. A shorter answer that
+skips a step is a failed answer, not an efficient one.
+
+### Default parameters (fill before starting; user values override)
+
+| Parameter | Default |
+|---|---|
+| Engine | detected from project files when unspecified (project.godot / Assets+.csproj / package.json+phaser) |
+| Evidence | file:line per finding, no symptom-only guessing |
+| Output | findings table + top 5 fixes + profiling plan + what-is-fine, all four |
+| Micro-optimizations | only with evidence they matter |
+
+### Numbered checklist (execute in order; do not reorder or merge)
+
+1. [ ] Detect engine + inspect codebase structure
+2. [ ] Audit hot-path allocations
+3. [ ] Audit update discipline
+4. [ ] Audit spawning/pooling
+5. [ ] Audit rendering (draw calls, atlases, overdraw, layout)
+6. [ ] Audit physics
+7. [ ] Audit assets/memory
+8. [ ] Audit platform risks
+9. [ ] Emit findings table, top 5 concrete fixes, before/after profiling plan on device/build, and keep-list
+
+### Anti-skip rules
+
+1. State the filled defaults and every assumption up front; ask a
+   question only when a required input has no safe default and guessing
+   could lose data, spend currency, or copy protected design.
+2. Check a box only with evidence: `file:line`, a computed number, a
+   command/test output, or the produced artifact itself. "Done" with no
+   evidence counts as unchecked.
+3. `N/A` is allowed only for: An area only when provably absent (e.g. no physics), stated with the search. Every other unchecked box makes
+   the result **INCOMPLETE** — say so in the first line.
+4. **GATE:** Finding without file:line evidence, editor-only profiling plan, or an unaudited area = INCOMPLETE; recommending micro-opts without impact evidence = FAIL
+5. End with a checklist status table (`Step | PASS/FAIL/N-A | Evidence`)
+   plus an `Unverified:` line naming what never ran. If the gate fails,
+   lead with FAIL/INCOMPLETE/BLOCKED and the next concrete fix; never
+   call the work done, ready, or proven beyond the evidence.
+6. Never substitute a summary for the artifact: code, tables, numbers,
+   and file paths the checklist asks for must actually appear.
+
 Run a game performance audit. Arguments: $ARGUMENTS
 
 First detect the engine from the project files if not specified
