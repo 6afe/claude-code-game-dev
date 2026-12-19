@@ -1,0 +1,49 @@
+- PASS level-1 chaser dies in 2 shots (not a sponge, not trivial)
+- PASS level-10 DPS is 1.8–2.6× level-1 (growth without runaway) — 1.95×
+- PASS pressure ratio rises monotonically (difficulty actually ramps) — 0.47 → 0.56 → 0.87 → 1.21
+- PASS opening minute is survivable while learning (ratio < 0.65) — 0.47
+- PASS final pressure is > 1 but not hopeless (1.0 < ratio < 1.6) — 1.21
+- PASS first level-up lands inside 30s (early reward hook)
+- PASS run ends around level 9–12 (upgrades keep coming, no cap-out) — level 10
+- PASS pity caps the worst case at 90
+- PASS pity keeps median within 25% of flat (generosity is cheap)
+- PASS first meta upgrade within 2 runs
+- PASS full tree takes 10–25 runs (weeks, not days or months) — 16.0
+- PASS sink tiers grow faster than flat income (anti-inflation)
+- PASS jump clears a 3-tile ledge with margin — 4.00 tiles
+- PASS safe gap is at least 3 tiles (levels can breathe)
+- PASS air time under 0.9s (snappy, not floaty) — 0.72s
+- PASS TD good build wins all 15 waves — 18 lives left
+- PASS TD no-upgrade build loses (upgrades are mandatory) — died wave 13
+- PASS TD bad placement loses early (placement matters) — died wave 3
+- PASS TD economy sink absorbs faucet (leftover < 30% of earned) — 566/4544
+- PASS TD wave HP grows >20x wave1->15 (real difficulty arc)
+- PASS pacing curve dips at the breather
+- PASS arena surges are authored set-pieces, not RNG
+- PASS TD breathers precede every spike/climax
+- PASS "First Steps" gaps within safe jump limit — 3 tiles
+- PASS "Coin Ridge" gaps within safe jump limit — 3 tiles
+- PASS "The Gauntlet" gaps within safe jump limit — 3 tiles
+- PASS upgrade choice matters but stacks cap the ceiling (<9x) — 7.98x
+- PASS dash is an escape verb, not permanent invulnerability
+- PASS meteor cannot delete late waves alone (<40% of a wave-15 grunt)
+- PASS spring is a set-piece above jump limits but inside the level — 9.2 tiles
+- PASS elite pressure uplift is felt but bounded (<12%) — 8.9%
+- PASS heart cannot out-heal a tank hit by much (<2.5x contact dmg)
+- PASS sniper is a niche: best range/hit, worst DPS-per-gold
+- PASS shatter bonus bounded (1.25x-1.75x, splash only)
+- PASS "First Steps" key/door pair present exactly once
+- PASS "Coin Ridge" key/door pair present exactly once
+- PASS "The Gauntlet" key/door pair present exactly once
+- PASS modifier pairs bounded (0.55 < power/pressure < 1.6) — 0.64..1.27
+- PASS generated levels all pass ASCII solvability audit — 600/600
+- PASS endless opens harder than wave 15, breather dips
+- PASS endless 5-wave HP growth bounded (<2.2x per 5 waves) — 1.56x, 1.60x
+- PASS endless enemy count capped to wave 60 (perf gate) — cap 96
+- PASS director converges monotonically inside [0.80, 1.25] — 0.80 -> 0.80 -> 1.00 -> 1.22 -> 1.25
+- PASS director noise swing < 0.20 (no oscillation chasing) — 0.012
+- PASS arena director stays bounded in real logic, visibly adjusts — 12 adjustments
+- PASS assist capped (coyote <= +45ms, damage >= x0.85)
+- PASS comeback grant capped below one tower (anti-spiral, not faucet) — 40g
+- PASS telemetry funnel/percentile + replay divergence exact
+- PASS scaled feedback respects flash/hit-stop caps at max intensity

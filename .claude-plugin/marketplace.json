@@ -1,7 +1,7 @@
 {
   "metadata": {
     "description": "Game development plugin for Claude Code: first-principles generation, procedural content generation, balance design, Godot, Unity, Phaser, game feel, save systems, and playtesting, with headless-tested arena/platformer/tower-defense templates.",
-    "version": "1.11.0"
+    "version": "1.12.0"
   },
   "name": "claude-code-game-dev",
   "owner": {
@@ -15,7 +15,7 @@
         "url": "https://github.com/6afe"
       },
       "category": "development",
-      "description": "Skills, commands, and agents for game developers: first-principles game generation, procedural content generation (BSP, cellular automata, WFC, Markov, grammars), economy/loot balancing, Godot 4, Unity, Phaser 3, game feel (juice), save systems/settings, structured playtesting, plus complete arena-survivor, platformer, and tower-defense templates with tested logic cores and balance sims.",
+      "description": "Trusted match session adapter and deterministic tower-defense economy, replay and strategy regression tests.",
       "homepage": "https://github.com/6afe/claude-code-game-dev",
       "keywords": [
         "game-development",
@@ -30,7 +30,7 @@
       "license": "MIT",
       "name": "game-dev",
       "source": "./",
-      "version": "1.11.0"
+      "version": "1.12.0"
     }
   ]
 }

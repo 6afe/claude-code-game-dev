@@ -3,6 +3,12 @@ description: Audit a game codebase for performance problems and produce a priori
 argument-hint: [engine: godot|unity|phaser] [optional path or symptom]
 ---
 
+Read skills/game-balance/SKILL.md from this plugin first. Its 1.12.0 contract governs when older examples conflict. 
+
+Session boundary must be established before implementation. Finish with the evidence table and actual file paths. Run node --test examples/tower-defense/session.test.mjs. STOP on missing results.
+
+Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting.
+
 ## Execution contract (medium-effort proof) — mandatory, read first
 
 This workflow is built to survive **medium effort**: effort changes how

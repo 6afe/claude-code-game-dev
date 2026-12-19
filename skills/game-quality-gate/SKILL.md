@@ -3,6 +3,8 @@ name: game-quality-gate
 description: Judge whether a game build is actually good enough to ship or show — hard gates, a scored rubric with evidence rules, and a failure-mode catalogue (floaty jump, sponge enemies, economy inflation, and more) with cause and fix. Use before calling any game, template, or prototype done, ready, or polished, and when reviewing someone else's build honestly.
 ---
 
+Read skills/game-balance/SKILL.md from this plugin first. Its 1.12.0 contract governs when older examples conflict. Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting.
+
 # Game Quality Gate
 
 ## Execution contract (medium-effort proof) — mandatory, read first

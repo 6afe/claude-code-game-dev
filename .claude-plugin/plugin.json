@@ -3,7 +3,7 @@
     "name": "Mohammed Alshehri",
     "url": "https://github.com/6afe"
   },
-  "description": "Game development toolkit for Claude Code: first-principles game generation (build mechanics/content from primitives, rules, and parameters instead of asset packs/templates), procedural content generation, balance/economy design, Godot 4, Unity, Phaser 3, game feel, save systems/settings, and structured playtesting skills, plus complete arena-survivor (Phaser+Godot), platformer, and tower-defense templates with headless-tested logic cores, shared juice, procedural-audio, game-shell (tutorial/settings/screen-flow/pacing) and save/settings libraries, handcrafted levels/waves with pacing curves, elites/pickups, key/door/flyer platforming, sniper/shatter tower synergy, onboarding, settings menus and graded end screens, a runnable balance simulation with strategy bots, a headless perf bench, a quality-gate rubric, and GDD/balance/playtest/perf-audit commands and game-designer/gameplay-programmer agents, and procedural VFX generation examples (Godot GPUParticles3D floral kit, Unity time-spells kit) drawn from first principles, and seeded procedural variety (arena modifier runs, bot-proven generated platformer levels, endless tower-defense waves) with pair/audit/growth bounds in the balance sim, and a bounded adaptive director (0.80-1.25, deadbanded, visible) with pity assist, comeback grants, telemetry funnel/percentiles and replay checksums, mirrored for Godot and Unity, audited in balance-sim section 12.",
+  "description": "Trusted match session adapter and deterministic tower-defense economy, replay and strategy regression tests.",
   "homepage": "https://github.com/6afe/claude-code-game-dev",
   "keywords": [
     "claude-code",
@@ -27,5 +27,5 @@
   "license": "MIT",
   "name": "game-dev",
   "repository": "https://github.com/6afe/claude-code-game-dev",
-  "version": "1.11.0"
+  "version": "1.12.0"
 }

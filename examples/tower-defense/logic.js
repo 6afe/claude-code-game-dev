@@ -322,7 +322,7 @@
    * insufficient-gold | blocks-path. On success enemies repath.
    */
   function placeTower(state, type, col, row) {
-    if (!CONFIG.towers[type]) return { ok: false, reason: "unknown-type" };
+    if (typeof type !== "string" || !Object.prototype.hasOwnProperty.call(CONFIG.towers,type)) return { ok: false, reason: "unknown-type" };
     if (!Number.isInteger(col) || !Number.isInteger(row) ||
         col < 0 || row < 0 || col >= CONFIG.grid.cols || row >= CONFIG.grid.rows) {
       return { ok: false, reason: "out-of-bounds" };
@@ -520,7 +520,7 @@
    * every live enemy (strongest slow wins, same rule as frost towers).
    */
   function castAbility(state, id, x, y) {
-    var spec = CONFIG.abilities[id];
+    var spec = typeof id === "string" && Object.prototype.hasOwnProperty.call(CONFIG.abilities,id) && CONFIG.abilities[id];
     if (!spec) return { ok: false, reason: "unknown-ability" };
     if (state.status === "victory" || state.status === "gameover") {
       return { ok: false, reason: "game-over" };
@@ -595,6 +595,7 @@
    * wave-clear/victory/gameover) for renderer feedback.
    */
   function step(state, dt) {
+    if (!Number.isFinite(dt) || dt < 0) throw new RangeError("invalid dt")
     var events = [];
     if (state.status === "victory" || state.status === "gameover") return events;
     dt = Math.min(dt, 0.05);

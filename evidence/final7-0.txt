@@ -1,0 +1,51 @@
+✓ .claude-plugin/plugin.json parses as JSON
+✓ .claude-plugin/marketplace.json parses as JSON
+✓ marketplace.json lists game-dev from ./
+✓ 10 skills, matching expected set
+✓ skills/first-principles-generation/SKILL.md frontmatter ok
+✓ skills/game-balance/SKILL.md frontmatter ok
+✓ skills/game-feel/SKILL.md frontmatter ok
+✓ skills/game-quality-gate/SKILL.md frontmatter ok
+✓ skills/godot-development/SKILL.md frontmatter ok
+✓ skills/phaser-development/SKILL.md frontmatter ok
+✓ skills/playtesting/SKILL.md frontmatter ok
+✓ skills/procedural-content-generation/SKILL.md frontmatter ok
+✓ skills/save-and-settings/SKILL.md frontmatter ok
+✓ skills/unity-development/SKILL.md frontmatter ok
+✓ commands/balance.md frontmatter ok
+✓ commands/gdd.md frontmatter ok
+✓ commands/perf-audit.md frontmatter ok
+✓ commands/playtest.md frontmatter ok
+✓ agents/game-designer.md frontmatter ok
+✓ agents/gameplay-programmer.md frontmatter ok
+✓ README.md exists
+✓ LICENSE exists
+✓ CHANGELOG.md exists
+✓ CONTRIBUTING.md exists
+✓ 46 example files present
+✓ index.html inline script parses, Phaser CDN pinned
+✓ examples/platformer/index.html inline script parses, logic/shared libs wired
+✓ examples/tower-defense/index.html inline script parses, logic/shared libs wired
+✓ project.godot main scene scenes/main.tscn exists
+✓ Godot scene resource paths resolve
+✓ GDScript files structurally sound (extends/funcs/indent/balance)
+✓ Godot/Phaser tuning constants in parity
+✓ v1.6 agency/records wiring present in logic + pages
+✓ v1.7 depth/juice/perf wiring present in logic + pages
+✓ arena logic tests pass
+✓ platformer logic tests pass
+✓ session tests pass
+✓ tower-defense logic tests pass
+✓ shared juice/save/audio/shell tests pass
+✓ renderer smoke tests pass
+✓ balance sim checks pass
+✓ perf bench ceilings pass
+✓ v1.8 procedural VFX generation examples wired
+✓ v1.9 seeded procedural variety wired
+✓ godot static check clean (scenes, paths, $nodes, layers, Godot-3 leftovers)
+✓ gdcheck fault-injection tests pass (12)
+✓ C# examples free of obsolete Unity APIs
+✓ v1.11 engine API-currency sections present
+✓ v1.10 adaptive director/telemetry/replay wired
+
+All checks passed (10 skills).

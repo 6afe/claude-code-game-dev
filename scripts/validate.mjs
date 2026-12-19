@@ -334,6 +334,7 @@ for (const rel of ["examples/platformer/index.html", "examples/tower-defense/ind
 for (const [label, args] of [
   ["arena logic tests", ["--test", "examples/arena-survivor-phaser/logic.test.mjs"]],
   ["platformer logic tests", ["--test", "examples/platformer/logic.test.mjs"]],
+  ["session tests",["--test","examples/tower-defense/session.test.mjs"]],
   ["tower-defense logic tests", ["--test", "examples/tower-defense/logic.test.mjs"]],
   ["shared juice/save/audio/shell tests", ["--test", "examples/shared/shared.test.mjs"]],
   ["renderer smoke tests", ["--test", "examples/renderer-smoke.test.mjs"]],

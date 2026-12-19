@@ -1,3 +1,7 @@
+# 1.12.0 · Isolated project copy
+
+See CHANGES.md for changed files, reasons, executed checks and remaining engine verification.
+
 # Changes by other AI (Sonnet 5.5 session, 2026-12-17) — for Muse's review
 
 Version 1.10.0 -> 1.11.0. Nothing published/uploaded. Folder: this plugin only.

@@ -3,6 +3,26 @@ name: game-balance
 description: Design and audit game balance — economies, loot tables, drop rates, progression curves, difficulty scaling, pity systems, and monetization fairness. Use when tuning numbers, reviewing a loot/economy table, designing XP/level curves, or diagnosing grind, inflation, or pay-to-win complaints.
 ---
 
+## Execution contract · 1.12.0
+
+1. Define the one-minute loop, reward source, sink, losing state, recovery and run cap. Start with 30 server ticks/s, six immediate inputs and one additional input per eight ticks. Use session.cjs on a trusted host with authenticated actor identity. Accept intent only. Keep state behind snapshot copies. Never expose advance to clients.
+2. Run node --test examples/tower-defense/session.test.mjs. Use the shipped logic for both strategies. Record 64 deterministic placement seeds, 14 waves, 9,000 ticks per wave maximum, one sale on wave three. Reconcile start + rewards + refunds − spending after each wave. Re-run the same seeds after changing one parameter.
+3. Run node examples/balance-sim/simulate.mjs --check and node scripts/validate.mjs. Measure a real session at 30, 60 and 120 fps. Check input latency, currency recovery, death, restart and load. For different genres derive fresh pacing and cohort goals before changing gates.
+
+Before handoff run `python scripts/evidence_gate.py --init run/evidence.json` in a fresh run directory. Replace the blanks with measured results, relative artifact filenames and SHA-256 digests. Set accepted only after the corresponding test and visual or listening review pass. Run `python scripts/evidence_gate.py run/evidence.json`. A missing row, pending value, changed file or failed review blocks release. This verifies evidence integrity only.
+
+### Required evidence
+
+| Check | Required result | Measured result | Artifact and run |
+|---|---|---|---|
+| Session boundary | authenticated player and server clock | pending | pending |
+| Economy | zero ledger drift and replay differences | pending | pending |
+| Difficulty | wave p05/p50/p95 and surviving seeds by policy | pending | pending |
+| node --test examples/tower-defense/session.test.mjs | reject stale actions, invalid dt and injected gold drift | pending | pending |
+
+Replace every pending cell. Blank, guessed, stale or unavailable evidence = STOP. Report the last measured failure and next repair. Keep predecessor runs. No release on a weighted average.
+
+
 # Game Balance
 
 ## Execution contract (medium-effort proof) — mandatory, read first

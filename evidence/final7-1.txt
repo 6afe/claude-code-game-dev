@@ -1,0 +1,16 @@
+{"attempts":2,"quartiles":[8,9,11],"alive":0}
+{"attempts":3,"quartiles":[12,13,13],"alive":1}
+{"attempts":4,"quartiles":[13,13,14],"alive":15}
+{"cautious":[3,4,4],"alive":0}
+{"seeds":64,"waves":[14,14,14],"alive":64}
+Γ£ö trusted session, no client price, no stale action or snapshot writes (2.2504ms)
+Γ£ö 64 seeds, replay determinism, bounded waves and gold conservation (5852.1061ms)
+Γ£ö no invalid timestep or inherited tower key (0.3354ms)
+Γä╣ tests 3
+Γä╣ suites 0
+Γä╣ pass 3
+Γä╣ fail 0
+Γä╣ cancelled 0
+Γä╣ skipped 0
+Γä╣ todo 0
+Γä╣ duration_ms 5959.291

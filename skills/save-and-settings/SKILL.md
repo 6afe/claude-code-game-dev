@@ -3,6 +3,8 @@ name: save-and-settings
 description: Design save systems and settings that never crash the boot or wipe progress — versioned envelopes, migration chains, corruption handling, autosave throttling, cloud conflicts, and validated accessibility/language settings. Use when implementing saves, checkpoints, settings menus, or migrating player data between versions.
 ---
 
+Read skills/game-balance/SKILL.md from this plugin first. Its 1.12.0 contract governs when older examples conflict. Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting.
+
 # Save Systems & Settings
 
 ## Execution contract (medium-effort proof) — mandatory, read first

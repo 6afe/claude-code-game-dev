@@ -3,6 +3,8 @@ name: playtesting
 description: Plan and run structured playtests — test plans, telemetry event design, funnel and retention analysis, feedback triage, and A/B tests. Use when preparing a playtest, deciding what to measure, analyzing player drop-off, or prioritizing player feedback.
 ---
 
+Read skills/game-balance/SKILL.md from this plugin first. Its 1.12.0 contract governs when older examples conflict. Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting.
+
 # Playtesting & Player Insight
 
 ## Execution contract (medium-effort proof) — mandatory, read first

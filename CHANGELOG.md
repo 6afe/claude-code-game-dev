@@ -1,3 +1,7 @@
+## 1.12.0 · 2026-12-18
+
+Trusted match session adapter and deterministic tower-defense economy, replay and strategy regression tests. Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting. See CHANGES.md for verification and limits.
+
 # Changelog
 
 ## 1.11.0 — 2026-12-17
