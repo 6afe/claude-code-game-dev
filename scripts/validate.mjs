@@ -331,7 +331,9 @@ for (const rel of ["examples/platformer/index.html", "examples/tower-defense/ind
 }
 
 // Actually run the logic tests and balance-sim sanity checks.
-for (const [label, args] of [
+// --quick skips these executed tests (structural checks only); used by
+// scripts/selftest.mjs, whose mutations are structural. Full run is default.
+for (const [label, args] of (process.argv.includes("--quick") ? [] : [
   ["arena logic tests", ["--test", "examples/arena-survivor-phaser/logic.test.mjs"]],
   ["platformer logic tests", ["--test", "examples/platformer/logic.test.mjs"]],
   ["session tests",["--test","examples/tower-defense/session.test.mjs"]],
@@ -344,7 +346,7 @@ for (const [label, args] of [
   "examples/godot-floral-vfx/sakura_floral_vfx.gd",
   "examples/unity-time-vfx/README.md",
   "examples/unity-time-vfx/TimeSpellsVFX.cs", "--check"]],
-]) {
+])) {
   try {
     execFileSync(process.execPath, args, { cwd: root, stdio: "pipe" });
     ok(`${label} pass`);

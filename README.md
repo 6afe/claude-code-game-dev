@@ -176,7 +176,7 @@ agents/           two specialist agents
 scripts/          validate.mjs — structural validation
 ```
 
-Run `node scripts/validate.mjs` to verify plugin structure, JSON
+Run `node scripts/validate.mjs` (full, incl. executed example tests; `--quick` for structural only) and `node scripts/selftest.mjs` (mutation self-test) to verify plugin structure, JSON
 validity, and frontmatter — it also checks the examples (Godot scene
 paths, GDScript structure, tuning parity, canvas page wiring) and
 actually runs all 108 tests (logic + shared + renderer smoke), the

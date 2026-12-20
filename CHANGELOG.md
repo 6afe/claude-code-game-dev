@@ -4,6 +4,10 @@ Trusted match session adapter and deterministic tower-defense economy, replay an
 
 # Changelog
 
+## Unreleased
+
+- **New:** `scripts/selftest.mjs` — mutation self-test proving `validate.mjs` actually fails on version mismatch / missing skill description (with clean-tree positive control).
+
 ## 1.11.0 — 2026-12-17
 
 Round 7: engine-API currency + an engine-free Godot checker
