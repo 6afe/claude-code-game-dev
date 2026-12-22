@@ -177,6 +177,7 @@ const EXAMPLE_FILES = [
   "examples/shared/shared.test.mjs",
   "examples/shared/README.md",
   "examples/shared/director.js",
+  "examples/shared/loot.js",
   "examples/arena-survivor-godot/scripts/director.gd",
   "examples/unity-director/AdaptiveDirector.cs",
   "examples/unity-director/README.md",

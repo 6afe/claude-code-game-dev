@@ -620,3 +620,46 @@ test("feedbackForScaled: intensity scales, accessibility + flash cap win", () =>
   assert.equal(Juice.feedbackForScaled("pickup", {}, 99).particles,
     Math.round(Juice.feedbackFor("pickup", {}).particles * 1.5));
 });
+
+// ------------------------------------------------------------------- loot
+const Loot = require("./loot.js");
+
+test("loot: seeded sequence is reproducible and seed-sensitive", () => {
+  const mk = (seed) => Loot.createTable(
+    [{ id: "common", weight: 90 }, { id: "rare", weight: 9 },
+     { id: "legendary", weight: 1 }], { seed });
+  const seq = (t) => Array.from({ length: 50 }, () => t.roll());
+  assert.deepEqual(seq(mk(7)), seq(mk(7)), "same seed, same drops (replayable)");
+  assert.notDeepEqual(seq(mk(7)), seq(mk(8)), "different seed, different drops");
+});
+
+test("loot: exact odds and expected value come from the weights", () => {
+  const t = Loot.createTable(
+    [{ id: "common", weight: 90, value: 1 }, { id: "rare", weight: 9, value: 10 },
+     { id: "legendary", weight: 1, value: 100 }], { seed: 1 });
+  assert.deepEqual(t.odds(), { common: 0.9, rare: 0.09, legendary: 0.01 });
+  assert.ok(Math.abs(t.expectedValue() - 2.8) < 1e-12, "EV = .9*1+.09*10+.01*100");
+});
+
+test("loot: pity is a hard cap on dry streaks, audit proves realised rates", () => {
+  const t = Loot.createTable(
+    [{ id: "common", weight: 99 }, { id: "legendary", weight: 1 }],
+    { seed: 3, pity: { id: "legendary", maxDry: 40 } });
+  const a = t.audit(20000, 99, 0.01);
+  assert.equal(a.pityHeld, true, `longest dry ${a.longestDry} <= 40`);
+  assert.ok(a.rates.legendary > a.exact.legendary,
+    "pity raises the long-run legendary rate above the raw 1%");
+  assert.equal(a.withinTolerance, true, "non-pity rates match exact odds");
+  assert.equal(t.rolls, 0, "audit runs on a fresh table, live sequence untouched");
+});
+
+test("loot: invalid tables fail at construction, never silently", () => {
+  assert.throws(() => Loot.createTable([]), /at least one/);
+  assert.throws(() => Loot.createTable([{ id: "a", weight: 0 }]), /weight/);
+  assert.throws(() => Loot.createTable(
+    [{ id: "a", weight: 1 }, { id: "a", weight: 1 }]), /duplicate/);
+  assert.throws(() => Loot.createTable([{ id: "a", weight: 1 }],
+    { pity: { id: "ghost", maxDry: 5 } }), /pity id/);
+  assert.throws(() => Loot.createTable([{ id: "a", weight: 1 }],
+    { pity: { id: "a", maxDry: 0 } }), /maxDry/);
+});

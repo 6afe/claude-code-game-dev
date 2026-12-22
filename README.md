@@ -1,10 +1,10 @@
-# game-dev 1.12.0
+# game-dev 1.13.0
 
 Trusted match session adapter and deterministic tower-defense economy, replay and strategy regression tests.
 
-Read skills/game-balance/SKILL.md from this plugin first. Its 1.12.0 contract governs when older examples conflict. See CHANGES.md for the tested scope.
+Read skills/game-balance/SKILL.md from this plugin first. Its 1.13.0 contract governs when older examples conflict. See CHANGES.md for the tested scope.
 
-## Execution contract · 1.12.0
+## Execution contract · 1.13.0
 
 1. Define the one-minute loop, reward source, sink, losing state, recovery and run cap. Start with 30 server ticks/s, six immediate inputs and one additional input per eight ticks. Use session.cjs on a trusted host with authenticated actor identity. Accept intent only. Keep state behind snapshot copies. Never expose advance to clients.
 2. Run node --test examples/tower-defense/session.test.mjs. Use the shipped logic for both strategies. Record 64 deterministic placement seeds, 14 waves, 9,000 ticks per wave maximum, one sale on wave three. Reconcile start + rewards + refunds − spending after each wave. Re-run the same seeds after changing one parameter.
@@ -77,12 +77,12 @@ renderers, and one balance simulation over all shipped constants:
 | `examples/unity-time-vfx/` | Original time-spells VFX for Unity: pulsing clock + spinning hands, golden-spark shockwave, warp/rewind/slow-mo; stroke-drawn Roman clock face, tick-grid timing, ParticleSystem ledger |
 | `examples/platformer/` | Canvas platformer: coyote/buffer/jump-cut/asymmetric gravity, **3 handcrafted levels** (bot-completed campaign), one-way platforms, stomp/checkpoint, **springs + star + key/door + hearts + flyers per level**, level select, tutorial/settings/end grade, **seeded generated levels (G, audit+bot-proven)**, **pity assist (A)**; 25 tests |
 | `examples/tower-defense/` | Canvas tower defense: BFS mazing (sealing rejected), **15 authored waves** (intent/tips, breathers before spikes, interleaved spike groups), wave preview, 5 targeting modes, upgrade/sell/interest, **meteor/frost-nova abilities**, **sniper tower + frost/cannon shatter synergy**, **seeded endless mode (E)**, **comeback grant (C)**; 22 tests incl. strategy bots |
-| `examples/shared/` | Juice (trauma shake, hit-stop, slow-mo, afterimage trails, squash, pooled particles, feedback budget) + procedural audio (WebAudio synth, no assets) + game shell (tutorial, settings menu, screen flow, pacing curve, grading) + save/settings (**v3 records**: best score/grade, runs/wins) + **director/telemetry/replay**; 35 tests |
+| `examples/shared/` | Juice (trauma shake, hit-stop, slow-mo, afterimage trails, squash, pooled particles, feedback budget) + procedural audio (WebAudio synth, no assets) + game shell (tutorial, settings menu, screen flow, pacing curve, grading) + save/settings (**v3 records**: best score/grade, runs/wins) + **director/telemetry/replay** + **seeded loot/pity/audit**; 39 tests |
 | `examples/balance-sim/` | Arena DPS/pressure/XP/loot/economy + platformer jump metrics + TD bots + pacing/level + agency/depth audits; 49 sanity assertions incl. §11 procedural + §12 director audits, generated `RESULTS.md` |
 | `examples/perf-bench.mjs` | Headless logic-step bench at worst-case loads (arena cap, TD wave 15, platformer) with CI ceilings; caught a slower-than-brute-force spatial hash before it shipped |
 | `examples/renderer-smoke.test.mjs` | Executes the real template pages headlessly (stubbed DOM/canvas/Phaser): title→play→settings-persist→pause→end screens; 3 tests |
 
-Honest status: logic cores tested headlessly (108 tests), balance
+Honest status: logic cores tested headlessly (112 tests), balance
 simulated (49 checks), logic-step cost benched headlessly, renderer
 pages smoke-executed against stubs — but **not yet runtime-tested in
 a real browser/editor or played by a human**. Quality-gate scores

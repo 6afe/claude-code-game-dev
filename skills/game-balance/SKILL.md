@@ -305,3 +305,13 @@ range inside bounds). Pity/comeback caps sit below one meaningful
 purchase (TD grant ≤40g < 50g arrow tower) so help cannot become a
 faucet. If your director can leave its band, players are right to
 call it rigging.
+
+## Loot tables: exact odds, pity, audit (v1.13.0)
+
+Author drops with `examples/shared/loot.js`, not by feel:
+weights give exact odds and expected value; pity is a hard
+dry-streak cap whose long-run rate lift `audit()` measures
+(99:1 table + pity 40 realises ~2.98% legendary, not the raw
+1% — price the economy on the realised rate). Compare non-pity
+rates against pity-adjusted share, never raw odds. Seeded RNG
+makes any player's streak replayable for support/balance.

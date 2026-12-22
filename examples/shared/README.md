@@ -6,7 +6,7 @@ layers). No DOM, no dependencies; load via `<script>`, `require()`,
 or ESM `createRequire`.
 
 ```
-node --test shared.test.mjs    # 29 headless tests
+node --test shared.test.mjs    # 39 headless tests
 ```
 
 ## `juice.js` — game feel as state machines
@@ -95,3 +95,14 @@ table by ear is the human step.
   first-divergence pinpointing.
 - Mirrors: Godot `arena-survivor-godot/scripts/director.gd`, Unity
   `unity-director/AdaptiveDirector.cs` (both UNTESTED in-editor).
+
+## `loot.js` — seeded loot tables with a pity guarantee (v1.13)
+
+Weighted entries, exact `odds()`/`expectedValue()` from the
+weights, optional pity (`{id, maxDry}` = hard cap on dry
+streaks, not a vague boost), and `audit(n, seed)` Monte-Carlo
+checking realised rates against pity-adjusted exact odds on a
+fresh table (live sequence untouched). Same seed = same drops
+on every platform, so a bad-luck streak is replayable. Invalid
+tables (empty, zero/NaN weight, duplicate id, pity id missing)
+throw at construction.

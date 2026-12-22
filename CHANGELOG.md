@@ -1,10 +1,17 @@
-## 1.12.0 · 2026-12-18
+## 1.13.0 · 2026-12-18
 
 Trusted match session adapter and deterministic tower-defense economy, replay and strategy regression tests. Simulation policies are diagnostic. Confirm fun, fairness and accessibility through playtesting. See CHANGES.md for verification and limits.
 
 # Changelog
 
-## Unreleased
+## 1.13.0 — 2026-12-22
+
+- **New `examples/shared/loot.js`:** seeded (mulberry32) weighted
+  loot tables from first principles — exact odds/expected value
+  from weights, hard pity cap on dry streaks, Monte-Carlo
+  `audit()` comparing realised rates against pity-adjusted exact
+  odds, invalid tables throw at construction. 4 new tests
+  (shared suite 35 -> 39, all passing headlessly).
 
 - **New:** `scripts/selftest.mjs` — mutation self-test proving `validate.mjs` actually fails on version mismatch / missing skill description (with clean-tree positive control).
 
